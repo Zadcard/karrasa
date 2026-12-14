@@ -1,7 +1,8 @@
 import type { PublicClientApplication, AccountInfo } from '@azure/msal-browser'
 import type { ProviderId } from '../types'
 
-export const GOOGLE_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined
+// OAuth client IDs are public (they appear in every sign-in URL), so the karrasa client is the default.
+export const GOOGLE_ID = (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined) || '125330267967-8rm2sn4k2hnu2e26rclkdt9m33hl8a27.apps.googleusercontent.com'
 export const MS_ID = import.meta.env.VITE_MS_CLIENT_ID as string | undefined
 const redirectUri = () => window.location.origin + '/'
 
