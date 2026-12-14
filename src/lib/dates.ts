@@ -81,3 +81,9 @@ export function relDay(e: Extracted) {
   if (diff > 1 && diff < 7) return t('inDays', { n: diff })
   return d.toLocaleDateString(locale(), { day: 'numeric', month: 'short' })
 }
+
+/** For lists: a date without its own title borrows the email subject so "Task" alone never shows. */
+export const dateTitleFor = (e: Extracted, subject: string) => {
+  const own = dateTitle(e)
+  return own !== kindLabel(e.kind) ? own : `${own}: ${subject}`
+}

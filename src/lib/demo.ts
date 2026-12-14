@@ -22,7 +22,7 @@ export function demoMails(): Mail[] {
       category: 'study', catReason: L('The course professor about a project deadline', 'دكتور المادة بيتكلم عن تسليم مشروع'), dates: [{ title: L('OS project, phase 1', 'تسليم مشروع OS (Phase 1)'), kind: 'deadline', when: at(4, 23), allDay: false }], seen: true },
     { ...base, id: 'd3', fromName: 'Eng. Omar Khaled', fromEmail: 'omar.khaled@cis.uni.edu.eg', subject: 'Networks section moved to Sunday',
       snippet: 'This week\'s section is moved to Sunday 12pm in Lab 4 because of the holiday.', date: +day(-1, 11),
-      category: 'study', catReason: L('A section was rescheduled', 'تغيير ميعاد سكشن'), dates: [{ title: L('Networks section', 'سكشن Networks'), kind: 'lecture', when: at(6, 12), allDay: false }] },
+      category: 'study', catReason: L('A section was rescheduled', 'تغيير ميعاد سكشن'), dates: [{ title: '', kind: 'lecture', when: at(6, 12), allDay: false }] },
     { ...base, id: 'd4', fromName: 'GDG on Campus', fromEmail: 'gdg@uni.edu.eg', subject: 'Applications open: Google Solution Challenge team formation',
       snippet: 'Build a project with Google tech, mentors from Google, deadline to register is in two weeks.', date: +day(-2, 18),
       category: 'cs', catReason: L('A tech competition worth joining', 'فرصة مسابقة تقنية مفيدة لطالب CS'), dates: [{ title: L('Solution Challenge sign-up closes', 'آخر ميعاد تسجيل Solution Challenge'), kind: 'deadline', when: ymd(day(12)), allDay: true }] },
