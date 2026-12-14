@@ -44,6 +44,7 @@ const en = {
   rateLimited: 'Gemini\'s free per-minute limit was hit. Wait a minute and try again.',
   aiBusy: 'Gemini is busy right now (Google\'s side). Karrasa tried a few times and a backup model. Try again in a minute.',
   aiBadKey: 'Gemini didn\'t accept this key. Copy it again from AI Studio.',
+  aiDetails: 'Details:', aiEmpty: 'Gemini answered with nothing. Try again, or try a clearer picture.',
   aiNoFree: 'Google turned off the free tier for this key\'s project. Create a new key while signed in to your personal Gmail.',
   needSignInBody: 'Sign in again to load the full message.',
 
@@ -141,6 +142,7 @@ const ar: Dict = {
   rateLimited: 'وصلت لحد Gemini المجاني في الدقيقة. استنى دقيقة وجرب تاني.',
   aiBusy: 'Gemini عليه ضغط دلوقتي (من عند جوجل). كرّاسة جربت كذا مرة وجربت موديل احتياطي. جرب تاني كمان دقيقة.',
   aiBadKey: 'Gemini مقبلش المفتاح ده. انسخه تاني من AI Studio.',
+  aiDetails: 'التفاصيل:', aiEmpty: 'Gemini رد بحاجة فاضية. جرب تاني أو بصورة أوضح.',
   aiNoFree: 'جوجل قافلة الـ free tier على مشروع المفتاح ده. اعمل مفتاح جديد وإنت داخل بالـ Gmail الشخصي.',
   needSignInBody: 'محتاج تدخل تاني عشان أجيب الرسالة كاملة.',
 

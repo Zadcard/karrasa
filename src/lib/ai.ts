@@ -21,8 +21,28 @@ If a date has a day but no time and the timetable has that course on that day, u
 
 type Part = { text: string } | { inlineData: { mimeType: string; data: string } }
 
-// Tried in order when the chosen model is busy (503) or out of free quota (429). Each model has its own free quota.
-const FALLBACKS = ['gemini-flash-lite-latest', 'gemini-2.5-flash']
+// Backups when the chosen model is busy (503) or out of free quota (429); each model has its own free quota.
+// Taken from the models this key can actually use, so renamed or retired models don't break it.
+const STATIC_FALLBACKS = ['gemini-flash-lite-latest', 'gemini-2.5-flash', 'gemini-2.5-flash-lite']
+async function fallbackModels(): Promise<string[]> {
+  try {
+    const c = JSON.parse(localStorage.getItem('gemini_models') || 'null') as { at: number; key: string; list: string[] } | null
+    if (c && c.key === aiKey().slice(-6) && Date.now() - c.at < 864e5) return c.list
+    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': aiKey() } })
+    if (!r.ok) return STATIC_FALLBACKS
+    const j = await r.json() as { models?: { name: string; supportedGenerationMethods?: string[] }[] }
+    const ver = (n: string) => Number(n.match(/(\d+(?:\.\d+)?)/)?.[1] || 0)
+    const list = (j.models || [])
+      .filter((m) => m.supportedGenerationMethods?.includes('generateContent'))
+      .map((m) => m.name.replace(/^models\//, ''))
+      .filter((n) => /flash/.test(n) && !/image|tts|audio|live|embed|thinking|exp|robotics|computer/.test(n))
+      .sort((x, y) => Number(/-latest$/.test(y)) - Number(/-latest$/.test(x)) || Number(/preview/.test(x)) - Number(/preview/.test(y)) || ver(y) - ver(x))
+      .slice(0, 5)
+    const out = list.length ? list : STATIC_FALLBACKS
+    localStorage.setItem('gemini_models', JSON.stringify({ at: Date.now(), key: aiKey().slice(-6), list: out }))
+    return out
+  } catch { return STATIC_FALLBACKS }
+}
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 // Thinking makes answers several times slower and isn't needed for sorting or reading a timetable.
@@ -50,32 +70,40 @@ async function post(model: string, prompt: string, extra: Part[], think: boolean
 }
 
 async function call(prompt: string, extra: Part[] = []): Promise<unknown> {
-  const models = [aiModel(), ...FALLBACKS.filter((m) => m !== aiModel())]
+  const models = [aiModel(), ...(await fallbackModels()).filter((m) => m !== aiModel())].slice(0, 4)
   let last = ''
+  const trail: string[] = []
   for (const [i, model] of models.entries()) {
-    const tries = i === 0 ? 3 : 2
+    const tries = i === 0 ? 2 : 1
     for (let attempt = 0; attempt < tries; attempt++) {
       const r = await once(model, prompt, extra)
       if (r.ok) {
         const j = await r.json()
         const text = j.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text || '').join('') || ''
+        if (!text) { trail.push(`${model}: empty (${j.candidates?.[0]?.finishReason || j.promptFeedback?.blockReason || '?'})`); last = last || 'EMPTY'; break }
         return JSON.parse(text.replace(/^```(json)?|```$/g, ''))
       }
-      if (r.status === 503 || r.status === 500) { last = 'BUSY'; if (attempt < tries - 1) await sleep(1000 * (attempt + 1)); continue }
+      const body = (await r.text()).slice(0, 160)
+      const msg = (() => { try { return JSON.parse(body).error?.message as string } catch { return body } })() || ''
+      trail.push(`${model}: ${r.status} ${msg.slice(0, 90)}`)
+      if (r.status === 503 || r.status === 500 || r.status === 504) { last = 'BUSY'; if (attempt < tries - 1) await sleep(1500); continue }
       if (r.status === 429) { last = 'RATE'; break }
-      // a fallback this key can't use: try the next one
-      if (i > 0 && (r.status === 404 || r.status === 403)) break
-      throw new Error(`Gemini ${r.status}: ${(await r.text()).slice(0, 300)}`)
+      // a backup this key can't use: try the next one
+      if (i > 0 && (r.status === 404 || r.status === 403 || r.status === 400)) break
+      throw new Error(`Gemini ${r.status}: ${msg}`)
     }
   }
-  throw new Error(last || 'BUSY')
+  throw new Error(`${last || 'BUSY'}|${trail.join(' ; ')}`)
 }
 
 /** Plain-language error for the UI instead of raw JSON. */
 export function aiErrorText(e: unknown) {
   const s = String(e)
-  if (s.includes('RATE')) return t('rateLimited')
-  if (s.includes('BUSY')) return t('aiBusy')
+  const details = s.split('|')[1]
+  const withDetails = (m: string) => (details ? `${m}\n${t('aiDetails')} ${details}` : m)
+  if (s.includes('RATE')) return withDetails(t('rateLimited'))
+  if (s.includes('BUSY')) return withDetails(t('aiBusy'))
+  if (s.includes('EMPTY')) return withDetails(t('aiEmpty'))
   if (/Gemini 40[03]/.test(s) && /API key|API_KEY/i.test(s)) return t('aiBadKey')
   if (/free tier is not available/i.test(s)) return t('aiNoFree')
   return s.replace(/^Error:\s*/, '').slice(0, 200)
