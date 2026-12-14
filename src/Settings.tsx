@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { ClassSlot, SenderRule, SlotKind } from './types'
 import { db } from './lib/db'
-import { testAi } from './lib/ai'
+import { aiOn, imageForAi, readTimetable, testAi } from './lib/ai'
 import { catLabel } from './App'
 import { locale, setLang, setTheme, t, usePrefs, type Lang, type Theme } from './lib/i18n'
 import { getSlots, newSlot, saveSlots } from './lib/timetable'
@@ -24,10 +24,65 @@ function Timetable() {
   const [slots, setSlots] = useState<ClassSlot[]>(getSlots)
   const put = (next: ClassSlot[]) => { setSlots(next); saveSlots(next) }
   const edit = (id: string, patch: Partial<ClassSlot>) => put(slots.map((s) => (s.id === id ? { ...s, ...patch } : s)))
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const [found, setFound] = useState<Omit<ClassSlot, 'id'>[] | null>(null)
+  const [pasting, setPasting] = useState(false)
+  const [pasted, setPasted] = useState('')
+
+  const read = async (input: Parameters<typeof readTimetable>[0] | Promise<Parameters<typeof readTimetable>[0]>) => {
+    if (!aiOn()) { setErr(t('needKey')); return }
+    setBusy(true); setErr(null); setFound(null)
+    try {
+      const r = await readTimetable(await input)
+      if (r.length) { setFound(r); setPasting(false) } else setErr(t('ttNone'))
+    } catch (e) { setErr(String(e).includes('RATE') ? t('rateLimited') : String(e).slice(0, 200)) }
+    setBusy(false)
+  }
+  const accept = (replace: boolean) => {
+    const add = (found || []).map((c) => ({ ...newSlot(), ...c }))
+    put(replace ? add : [...slots, ...add]); setFound(null)
+  }
+
   return (
     <div className="card" id="timetable">
       <h3>{t('ttTitle')}</h3>
       <p className="fine">{t('ttHelp')}</p>
+      <div className="tt-import">
+        <label className="btn primary tt-photo">
+          <input type="file" accept="image/*" hidden disabled={busy}
+            onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) read(imageForAi(f).then((image) => ({ image }))) }} />
+          {busy ? t('ttReading') : t('ttPhoto')}
+        </label>
+        <button className="btn" disabled={busy} onClick={() => setPasting((v) => !v)}>{t('ttPaste')}</button>
+      </div>
+      <p className="fine">{t('ttImportHelp')}</p>
+      {pasting && (
+        <div className="tt-paste">
+          <textarea dir="auto" rows={5} value={pasted} onChange={(e) => setPasted(e.target.value)} placeholder={t('ttPastePh')} />
+          <button className="btn" disabled={busy || !pasted.trim()} onClick={() => read({ text: pasted })}>{busy ? t('ttReading') : t('ttRead')}</button>
+        </div>
+      )}
+      {err && <p className="err" aria-live="polite">{err}</p>}
+      {found && (
+        <div className="tt-found" aria-live="polite">
+          <p><b>{t('ttFound', { n: found.length })}</b> {t('ttCheck')}</p>
+          <ul>
+            {found.map((c, i) => (
+              <li key={i}><b dir="auto">{c.course}</b><span>{t(c.kind === 'lab' ? 'ttLab' : c.kind === 'section' ? 'ttSection' : 'ttLecture')}</span><span>{dayName(c.day)}</span><span dir="ltr">{c.start}{c.end && `–${c.end}`}</span></li>
+            ))}
+          </ul>
+          <div className="row-btns">
+            {slots.length ? (
+              <>
+                <button className="btn primary" onClick={() => accept(true)}>{t('ttReplace')}</button>
+                <button className="btn" onClick={() => accept(false)}>{t('ttAppend')}</button>
+              </>
+            ) : <button className="btn primary" onClick={() => accept(true)}>{t('ttAddN', { n: found.length })}</button>}
+            <button className="link" onClick={() => setFound(null)}>{t('ttCancel')}</button>
+          </div>
+        </div>
+      )}
       {slots.length > 0 && (
         <ul className="tt">
           {slots.map((s) => (

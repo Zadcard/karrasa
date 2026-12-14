@@ -1,4 +1,4 @@
-import type { Category, Extracted, Mail } from '../types'
+import type { Category, ClassSlot, Extracted, Mail, SlotKind } from '../types'
 import { ymd } from './dates'
 import { getLang } from './i18n'
 import { timetableForPrompt } from './timetable'
@@ -16,12 +16,14 @@ const DATE_RULES = () => `"dates": every concrete upcoming date the student shou
 Each item: {"title": short title in ${LANG_NAME()} naming the course if known e.g. "Data Structures quiz", "kind": one of quiz|exam|deadline|task|lecture|event|other,
 "when": "YYYY-MM-DDTHH:mm" if a time is known else "YYYY-MM-DD", "allDay": true if no time}. Resolve relative dates ("next Sunday") from the email's sent date. Empty array if none.`
 
-async function call(prompt: string): Promise<unknown> {
+type Part = { text: string } | { inlineData: { mimeType: string; data: string } }
+
+async function call(prompt: string, extra: Part[] = []): Promise<unknown> {
   const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${aiModel()}:generateContent`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': aiKey() },
     body: JSON.stringify({
-      contents: [{ role: 'user', parts: [{ text: prompt }] }],
+      contents: [{ role: 'user', parts: [...extra, { text: prompt }] }],
       generationConfig: { responseMimeType: 'application/json', temperature: 0.2 },
     }),
   })
@@ -61,4 +63,36 @@ ${body.slice(0, 12000)}`) as Promise<{ summary: string[]; action: string | null;
 
 export async function testAi() {
   await call('Return JSON {"ok": true}')
+}
+
+const DAY_NUM: Record<string, number> = { sunday: 0, monday: 1, tuesday: 2, wednesday: 3, thursday: 4, friday: 5, saturday: 6 }
+const hhmm = (v: string) => {
+  const m = /^(\d{1,2}):(\d{2})/.exec(v || '')
+  return m ? `${m[1].padStart(2, '0')}:${m[2]}` : ''
+}
+
+/** Reads a timetable photo/screenshot (or pasted text) into weekly classes. */
+export async function readTimetable(input: { image?: { mimeType: string; data: string }; text?: string }): Promise<Omit<ClassSlot, 'id'>[]> {
+  const res = await call(`This is a university student's weekly timetable${input.image ? ' (a photo or screenshot, possibly from the "Student Zone" portal)' : ''}.
+List every weekly class in it. Return JSON {"classes":[{"course": the course code if shown (e.g. "CS315x"), otherwise a short course name,
+"kind": "lecture" | "section" | "lab" (tutorials count as section), "day": English weekday name, "start": "HH:mm" 24-hour, "end": "HH:mm" 24-hour}]}.
+Read times carefully; a 12-hour time like 2:30 in an afternoon slot is 14:30. Skip breaks, empty slots and office hours. If nothing looks like a timetable, return {"classes":[]}.
+${input.text ? `Timetable text:\n${input.text.slice(0, 15000)}` : ''}`, input.image ? [{ inlineData: input.image }] : []) as { classes?: { course?: string; kind?: string; day?: string; start?: string; end?: string }[] }
+  return (res.classes || []).map((c) => ({
+    course: (c.course || '').trim(),
+    kind: (/lab|practical/i.test(c.kind || '') ? 'lab' : /section|tutorial|tut/i.test(c.kind || '') ? 'section' : 'lecture') as SlotKind,
+    day: DAY_NUM[(c.day || '').toLowerCase()] ?? -1,
+    start: hhmm(c.start || ''), end: hhmm(c.end || ''),
+  })).filter((c) => c.course && c.day >= 0 && c.start)
+}
+
+/** Shrinks a photo so it uploads fast and stays within Gemini's request size. */
+export async function imageForAi(file: File): Promise<{ mimeType: string; data: string }> {
+  const bmp = await createImageBitmap(file)
+  const scale = Math.min(1, 2000 / Math.max(bmp.width, bmp.height))
+  const c = document.createElement('canvas')
+  c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale)
+  c.getContext('2d')!.drawImage(bmp, 0, 0, c.width, c.height)
+  const url = c.toDataURL('image/jpeg', 0.88)
+  return { mimeType: 'image/jpeg', data: url.slice(url.indexOf(',') + 1) }
 }
