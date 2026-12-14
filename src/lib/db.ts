@@ -7,7 +7,9 @@ interface Schema extends DBSchema {
   kv: { key: string; value: unknown }
 }
 
-const dbp = openDB<Schema>('uni-inbox', 1, {
+// demo data lives in its own database so it never mixes with real mail
+const DB_NAME = new URLSearchParams(location.search).has('demo') ? 'uni-inbox-demo' : 'uni-inbox'
+const dbp = openDB<Schema>(DB_NAME, 1, {
   upgrade(db) {
     const m = db.createObjectStore('mails', { keyPath: 'id' })
     m.createIndex('date', 'date')
@@ -33,6 +35,11 @@ export const db = {
   async delSender(email: string) { await (await dbp).delete('senders', email) },
   async get<T>(k: string) { return (await (await dbp).get('kv', k)) as T | undefined },
   async set(k: string, v: unknown) { await (await dbp).put('kv', v, k) },
+  /** Older builds wrote demo mails (ids d1..d8) into the real database: remove them. */
+  async dropOldDemo() {
+    const d = await dbp
+    await Promise.all(['d1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7', 'd8'].map((id) => d.delete('mails', id)))
+  },
   async clearAll() {
     const d = await dbp
     await Promise.all([d.clear('mails'), d.clear('senders'), d.clear('kv')])
