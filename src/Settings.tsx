@@ -4,7 +4,8 @@ import { db } from './lib/db'
 import { aiErrorText, aiOn, imageForAi, readTimetable, testAi } from './lib/ai'
 import { catLabel } from './App'
 import { locale, setLang, setTheme, t, usePrefs, type Lang, type Theme } from './lib/i18n'
-import { getSlots, newSlot, saveSlots } from './lib/timetable'
+import { getSlots, myGroups, newSlot, saveSlots, setMyGroups } from './lib/timetable'
+import { alertPref, calPref, setAlertPref, setCalPref, type CalPref } from './lib/reminders'
 
 function Seg<T extends string>({ value, options, onChange, label }: { value: T; options: { v: T; label: string }[]; onChange: (v: T) => void; label: string }) {
   return (
@@ -20,6 +21,28 @@ function Seg<T extends string>({ value, options, onChange, label }: { value: T; 
 const WEEK = [6, 0, 1, 2, 3, 4, 5]
 const dayName = (d: number) => new Date(2026, 11, 13 + d).toLocaleDateString(locale(), { weekday: 'long' })
 
+const ALERT_OPTS: { v: string; label: 'alert1' | 'alert2' | 'alert3' | 'alert4' }[] = [
+  { v: '1440,60', label: 'alert1' }, { v: '2880,1440', label: 'alert2' }, { v: '60', label: 'alert3' }, { v: '0', label: 'alert4' },
+]
+
+function Reminders() {
+  const [cal, setCal] = useState<CalPref>(calPref())
+  const [alert, setAlert] = useState(alertPref())
+  return (
+    <div className="card">
+      <h3>{t('remindersTitle')}</h3>
+      <span className="field-label">{t('calendarApp')}</span>
+      <Seg<CalPref> label={t('calendarApp')} value={cal} onChange={(v) => { setCal(v); setCalPref(v) }}
+        options={[{ v: 'apple', label: t('calApple') }, { v: 'google', label: t('calGoogle') }]} />
+      <label>{t('defaultAlert')}
+        <select value={alert} onChange={(e) => { setAlert(e.target.value); setAlertPref(e.target.value) }}>
+          {ALERT_OPTS.map((a) => <option key={a.v} value={a.v}>{t(a.label)}</option>)}
+        </select>
+      </label>
+    </div>
+  )
+}
+
 function Timetable() {
   const [slots, setSlots] = useState<ClassSlot[]>(getSlots)
   const put = (next: ClassSlot[]) => { setSlots(next); saveSlots(next) }
@@ -29,6 +52,7 @@ function Timetable() {
   const [found, setFound] = useState<Omit<ClassSlot, 'id'>[] | null>(null)
   const [pasting, setPasting] = useState(false)
   const [pasted, setPasted] = useState('')
+  const [groups, setGroups] = useState(myGroups().join(', '))
 
   const read = async (input: Parameters<typeof readTimetable>[0] | Promise<Parameters<typeof readTimetable>[0]>) => {
     if (!aiOn()) { setErr(t('needKey')); return }
@@ -41,6 +65,9 @@ function Timetable() {
   }
   const accept = (replace: boolean) => {
     const add = (found || []).map((c) => ({ ...newSlot(), ...c }))
+    // the timetable usually shows the student's own groups: use them if none set yet
+    const gs = [...new Set(add.map((c) => c.group).filter(Boolean) as string[])]
+    if (!myGroups().length && gs.length && gs.length <= 3) { setMyGroups(gs.join(', ')); setGroups(gs.join(', ')) }
     put(replace ? add : [...slots, ...add]); setFound(null)
   }
 
@@ -48,6 +75,10 @@ function Timetable() {
     <div className="card" id="timetable">
       <h3>{t('ttTitle')}</h3>
       <p className="fine">{t('ttHelp')}</p>
+      <label>{t('myGroup')}
+        <input dir="auto" value={groups} placeholder={t('myGroupPh')} onChange={(e) => { setGroups(e.target.value); setMyGroups(e.target.value) }} />
+      </label>
+      <p className="fine">{t('myGroupHelp')}</p>
       <div className="tt-import">
         <label className="btn primary tt-photo">
           <input type="file" accept="image/*" hidden disabled={busy}
@@ -69,7 +100,7 @@ function Timetable() {
           <p><b>{t('ttFound', { n: found.length })}</b> {t('ttCheck')}</p>
           <ul>
             {found.map((c, i) => (
-              <li key={i}><b dir="auto">{c.course}</b><span>{t(c.kind === 'lab' ? 'ttLab' : c.kind === 'section' ? 'ttSection' : 'ttLecture')}</span><span>{dayName(c.day)}</span><span dir="ltr">{c.start}{c.end && `–${c.end}`}</span></li>
+              <li key={i}><b dir="auto">{c.course}</b><span>{t(c.kind === 'lab' ? 'ttLab' : c.kind === 'section' ? 'ttSection' : 'ttLecture')}</span><span>{dayName(c.day)}</span><span dir="ltr">{c.start}{c.end && `–${c.end}`}</span><span>{c.group ? `G${c.group.replace(/^G/i, '')}` : ''}</span></li>
             ))}
           </ul>
           <div className="row-btns">
@@ -148,6 +179,7 @@ export function Settings({ onBack, onRunAi, onSignOut }: { onBack: () => void; o
       </div>
 
       <Timetable />
+      <Reminders />
 
       <div className="card">
         <h3>{t('aiTitle')}</h3>

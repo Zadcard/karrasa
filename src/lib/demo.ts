@@ -4,6 +4,7 @@ import { getLang } from './i18n'
 import { withTimetable } from './timetable'
 
 const day = (n: number, h = 10) => { const d = new Date(); d.setDate(d.getDate() + n); d.setHours(h, 0, 0, 0); return d }
+const nextDow = (dow: number) => { const d = new Date(); d.setDate(d.getDate() + (((dow - d.getDay() + 7) % 7) || 7)); return ymd(d) }
 const at = (n: number, h: number) => `${ymd(day(n))}T${String(h).padStart(2, '0')}:00`
 
 /** Sample inbox shown at /?demo so the design can be checked without signing in. */
@@ -36,6 +37,12 @@ export function demoMails(): Mail[] {
       snippet: 'You can find the midterm grades on the portal. Objections until Sunday.', date: +day(-2, 20), category: 'study', catReason: L('Midterm grades', 'درجات الميدترم'), dates: [] },
     { ...base, id: 'd9', fromName: 'Eng. Nour Hassan', fromEmail: 'nour.hassan@cis.uni.edu.eg', subject: 'CS315x: Quiz in the next lecture',
       snippet: 'Dear students, there will be a short quiz on chapters 3 and 4 in the next lecture. Please be on time.', date: +day(0, 8), category: 'study', catReason: L('A quiz in one of your courses', 'كويز في مادة من موادك'), dates: [] },
+    { ...base, id: 'd10', fromName: 'Dr. Hany Saleh', fromEmail: 'hany.saleh@cis.uni.edu.eg', subject: 'MA211: Extra problem session for Group 3',
+      snippet: 'Group 3 will have an extra problem session on Tuesday at 3pm in Hall 2.', date: +day(0, 7), category: 'study', catReason: L('An extra session for your course', 'سيشن زيادة لمادة من موادك'),
+      dates: [{ title: L('MA211 extra session', 'سيشن MA211 زيادة'), kind: 'lecture', when: `${nextDow(2)}T15:00`, allDay: false, group: '3' }] },
+    { ...base, id: 'd11', fromName: 'Eng. Nour Hassan', fromEmail: 'nour.hassan@cis.uni.edu.eg', subject: 'CS315x: Project discussions for Group 3 and Group 5',
+      snippet: 'Project discussions will be on Wednesday in Room 204. Each team gets 10 minutes.', date: +day(0, 6), category: 'study', catReason: L('Project discussion schedule', 'مواعيد مناقشة المشروع'),
+      dates: [{ title: L('CS315x project discussion', 'مناقشة مشروع CS315x'), kind: 'task', when: nextDow(3), allDay: true }] },
   ]
   return list.map((m) => ({ ...m, dates: withTimetable(`${m.subject}\n${m.snippet}`, m.date, m.dates) }))
 }

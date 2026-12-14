@@ -1,7 +1,7 @@
 import type { Category, ClassSlot, Extracted, Mail, SlotKind } from '../types'
 import { ymd } from './dates'
 import { getLang, t } from './i18n'
-import { timetableForPrompt } from './timetable'
+import { myGroups, timetableForPrompt } from './timetable'
 
 const LANG_NAME = () => (getLang() === 'ar' ? 'Egyptian Arabic (عامية مصرية)' : 'clear, simple English')
 
@@ -10,11 +10,14 @@ export const aiModel = () => localStorage.getItem('gemini_model') || 'gemini-fla
 export const aiOn = () => !!aiKey()
 
 const ABOUT = () => `The reader is ${localStorage.getItem('about') || 'a Computer Science undergraduate at an Egyptian university'}.
-Today is ${ymd(new Date())} (${new Date().toLocaleDateString('en-US', { weekday: 'long' })}), timezone Africa/Cairo.${timetableForPrompt()}`
+Today is ${ymd(new Date())} (${new Date().toLocaleDateString('en-US', { weekday: 'long' })}), timezone Africa/Cairo.${timetableForPrompt()}${myGroups().length ? `\nThe student's group: ${myGroups().join(', ')}. Emails often say which group something is for.` : ''}`
 
 const DATE_RULES = () => `"dates": every concrete upcoming date the student should act on (quiz, exam, deadline, task, lecture change, event).
 Each item: {"title": short title in ${LANG_NAME()} naming the course if known e.g. "Data Structures quiz", "kind": one of quiz|exam|deadline|task|lecture|event|other,
-"when": "YYYY-MM-DDTHH:mm" if a time is known else "YYYY-MM-DD", "allDay": true if no time}. Resolve relative dates ("next Sunday") from the email's sent date. Empty array if none.`
+"when": "YYYY-MM-DDTHH:mm" if a time is known else "YYYY-MM-DD", "allDay": true if no time,
+"group": the group it is for if the email says (e.g. "3" or "2B"), else null,
+"guessed": true if you inferred the time rather than reading it}. Resolve relative dates ("next Sunday") from the email's sent date.
+If a date has a day but no time and the timetable has that course on that day, use that class's start time and set "guessed": true. Empty array if none.`
 
 type Part = { text: string } | { inlineData: { mimeType: string; data: string } }
 
@@ -22,13 +25,26 @@ type Part = { text: string } | { inlineData: { mimeType: string; data: string } 
 const FALLBACKS = ['gemini-flash-lite-latest', 'gemini-2.5-flash']
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
+// Thinking makes answers several times slower and isn't needed for sorting or reading a timetable.
+const thinking = (model: string) => (/2\.5|2\.0|1\.5/.test(model) ? { thinkingBudget: 0 } : { thinkingLevel: 'low' })
+const noThinking = new Set<string>()
+
 async function once(model: string, prompt: string, extra: Part[]) {
+  const r = await post(model, prompt, extra, !noThinking.has(model))
+  if (r.status === 400 && !noThinking.has(model)) {
+    const body = await r.clone().text()
+    if (/thinking/i.test(body)) { noThinking.add(model); return post(model, prompt, extra, false) }
+  }
+  return r
+}
+
+async function post(model: string, prompt: string, extra: Part[], think: boolean) {
   return fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': aiKey() },
     body: JSON.stringify({
       contents: [{ role: 'user', parts: [...extra, { text: prompt }] }],
-      generationConfig: { responseMimeType: 'application/json', temperature: 0.2 },
+      generationConfig: { responseMimeType: 'application/json', temperature: 0.2, ...(think ? { thinkingConfig: thinking(model) } : {}) },
     }),
   })
 }
@@ -106,14 +122,14 @@ const hhmm = (v: string) => {
 export async function readTimetable(input: { image?: { mimeType: string; data: string }; text?: string }): Promise<Omit<ClassSlot, 'id'>[]> {
   const res = await call(`This is a university student's weekly timetable${input.image ? ' (a photo or screenshot, possibly from the "Student Zone" portal)' : ''}.
 List every weekly class in it. Return JSON {"classes":[{"course": the course code if shown (e.g. "CS315x"), otherwise a short course name,
-"kind": "lecture" | "section" | "lab" (tutorials count as section), "day": English weekday name, "start": "HH:mm" 24-hour, "end": "HH:mm" 24-hour}]}.
+"kind": "lecture" | "section" | "lab" (tutorials count as section), "day": English weekday name, "start": "HH:mm" 24-hour, "end": "HH:mm" 24-hour, "group": the group or section number shown for this class (e.g. "3", "G2", "2B") or null}]}.
 Read times carefully; a 12-hour time like 2:30 in an afternoon slot is 14:30. Skip breaks, empty slots and office hours. If nothing looks like a timetable, return {"classes":[]}.
-${input.text ? `Timetable text:\n${input.text.slice(0, 15000)}` : ''}`, input.image ? [{ inlineData: input.image }] : []) as { classes?: { course?: string; kind?: string; day?: string; start?: string; end?: string }[] }
+${input.text ? `Timetable text:\n${input.text.slice(0, 15000)}` : ''}`, input.image ? [{ inlineData: input.image }] : []) as { classes?: { course?: string; kind?: string; day?: string; start?: string; end?: string; group?: string | null }[] }
   return (res.classes || []).map((c) => ({
     course: (c.course || '').trim(),
     kind: (/lab|practical/i.test(c.kind || '') ? 'lab' : /section|tutorial|tut/i.test(c.kind || '') ? 'section' : 'lecture') as SlotKind,
     day: DAY_NUM[(c.day || '').toLowerCase()] ?? -1,
-    start: hhmm(c.start || ''), end: hhmm(c.end || ''),
+    start: hhmm(c.start || ''), end: hhmm(c.end || ''), group: (c.group || '').toString().trim() || undefined,
   })).filter((c) => c.course && c.day >= 0 && c.start)
 }
 

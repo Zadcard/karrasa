@@ -3,7 +3,9 @@ import type { Category, Extracted, Mail } from './types'
 import { db } from './lib/db'
 import { bootAuth, currentProvider, GOOGLE_ID, MS_ID, NeedsSignIn, signIn, signOut } from './lib/auth'
 import { provider, syncAll, aiPass, senderMap, uniDomain, migrateLabels, retimeAll, type SyncReport, type SyncState } from './lib/sync'
-import { getSlots, mentionsNextClass, withTimetable } from './lib/timetable'
+import { clashes, getSlots, groupFit, myGroups, sameGroup, mentionsNextClass, suggestTime, withTimetable } from './lib/timetable'
+import { macChrome, openInCalendar, reminderInput } from './lib/reminders'
+import type { ClassSlot } from './types'
 import { aiErrorText, aiOn, summarize } from './lib/ai'
 import { ruleClassify } from './lib/classify'
 import { dateTitle, dateTitleFor, guessDates, kindLabel, prettyWhen, relDay, whenToDate } from './lib/dates'
@@ -115,6 +117,12 @@ export default function App() {
       .sort((a, b) => a.ts - b.ts).slice(0, 12)
   }, [mails])
 
+  const [tip, setTip] = useState(false)
+  const quickRemind = (m: Mail, e: Extracted) => {
+    openInCalendar(reminderInput(e, m))
+    if (macChrome() && !localStorage.getItem('ics_tip')) setTip(true)
+  }
+
   const update = async (m: Mail) => { await db.putMail(m); setMails((ms) => ms.map((x) => (x.id === m.id ? m : x))) }
   const openMail = (id: string) => { setSettings(false); setOpenId(id) }
   const pickTab = (id: Tab) => { setTab(id); setOpenId(null); setSettings(false); window.scrollTo({ top: 0 }) }
@@ -145,8 +153,8 @@ export default function App() {
             <ol>
               {upcoming.slice(0, 6).map(({ m, e }, i) => (
                 <li key={m.id + i}>
-                  <button className={`up-row due-${e.kind}`} onClick={() => openMail(m.id)}>
-                    <span className="up-when">{relDay(e)}</span>
+                  <button className={`up-row due-${e.kind} ${notMine(m, e) ? 'not-mine' : ''}`} onClick={() => openMail(m.id)}>
+                    <span className="up-when">{relDay(e)}{notMine(m, e) && <> <span className="up-tag">{t('groupOtherShort')}</span></>}</span>
                     <span className="up-title" dir="auto">{dateTitleFor(e, m.subject)}</span>
                   </button>
                 </li>
@@ -174,8 +182,9 @@ export default function App() {
             <h2>{t('upcoming')}</h2>
             <div className="strip">
               {upcoming.map(({ m, e }, i) => (
-                <button key={m.id + i} className={`due due-${e.kind}`} onClick={() => openMail(m.id)}>
+                <button key={m.id + i} className={`due due-${e.kind} ${notMine(m, e) ? 'not-mine' : ''}`} onClick={() => openMail(m.id)}>
                   <span className="due-when">{relDay(e)}</span>
+                  {notMine(m, e) && <span className="up-tag">{t('groupOtherShort')}</span>}
                   <span className="due-title" dir="auto">{dateTitleFor(e, m.subject)}</span>
                   <span className="due-time">{prettyWhen(e)}</span>
                 </button>
@@ -201,7 +210,7 @@ export default function App() {
 
       <section className="pane-read">
         {open ? (
-          <MailView key={open.id} mail={open} onBack={() => setOpenId(null)} onOpenSettings={() => { setOpenId(null); setSettings(true); setTimeout(() => document.getElementById('timetable')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80) }} onUpdate={update} onRemind={(e) => setReminder({ mail: open, e })} reloadAll={reload} />
+          <MailView key={open.id} mail={open} onBack={() => setOpenId(null)} onOpenSettings={() => { setOpenId(null); setSettings(true); setTimeout(() => document.getElementById('timetable')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80) }} onUpdate={update} onRemind={(e) => setReminder({ mail: open, e })} onQuickRemind={(e) => quickRemind(open, e)} reloadAll={reload} />
         ) : settings ? (
           <Settings onBack={async () => { await retimeAll(); setSettings(false); reload() }}
             onRunAi={async () => { setSettings(false); await aiPass(setSync, reload); setSync({ phase: 'done' }); reload() }}
@@ -219,6 +228,12 @@ export default function App() {
           </button>
         ))}
       </nav>
+      {tip && (
+        <div className="toast" role="status">
+          <p>{t('macChromeTip')}</p>
+          <button className="btn small" onClick={() => { localStorage.setItem('ics_tip', '1'); setTip(false) }}>{t('gotIt')}</button>
+        </div>
+      )}
       {reminder && <ReminderSheet mail={reminder.mail} e={reminder.e} onClose={() => setReminder(null)} />}
     </div>
   )
@@ -273,6 +288,54 @@ function SyncLine({ sync, report, onSync }: { sync: SyncState; report: SyncRepor
   )
 }
 
+const notMine = (m: Mail, e: Extracted) => groupFit(`${m.subject}\n${m.body || m.snippet}`, e.group)?.fit === 'other'
+
+function GroupChip({ text, big }: { text: string; big?: boolean }) {
+  const g = groupFit(text)
+  if (!g) return null
+  const mine = g.groups.filter((x) => myGroups().some((m) => sameGroup(x, m)))
+  return <span className={`chip group-${g.fit} ${big ? 'big' : ''}`}>{g.fit === 'mine' ? `${t('groupMine')} (${mine.join(', ')})` : t('groupOther', { g: g.groups.join(', ') })}</span>
+}
+
+const kindName = (s: ClassSlot) => t(s.kind === 'lab' ? 'ttLab' : s.kind === 'section' ? 'ttSection' : 'ttLecture').toLowerCase()
+
+function DateRow({ e, text, onRemind, onChange }: { e: Extracted; text: string; onRemind: () => void; onChange: (e: Extracted) => void }) {
+  const [editing, setEditing] = useState(false)
+  const [date, setDate] = useState(e.when.slice(0, 10))
+  const [time, setTime] = useState(e.allDay ? '' : e.when.slice(11, 16))
+  const hit = clashes(e, text)
+  const sug = e.src === 'user' ? null : suggestTime(e, text)
+  const g = e.group ? groupFit(text, e.group) : null
+  const setWhen = (d: string, tm: string) => onChange({ ...e, when: tm ? `${d}T${tm}` : d, allDay: !tm, guessed: false, src: 'user' })
+  return (
+    <div className={`date-row due-${e.kind} ${g?.fit === 'other' ? 'not-mine' : ''}`}>
+      <div className="date-main">
+        <div className="date-title" dir="auto">{dateTitle(e)}{g && <> <span className={`chip group-${g.fit}`}>{g.fit === 'mine' ? t('groupMine') : t('groupOther', { g: e.group! })}</span></>}</div>
+        <div className="date-when">{prettyWhen(e)}{e.src === 'timetable' ? ' ' + t('fromTimetable') : e.guessed && ' ' + t('guessed')}</div>
+        {hit.map((s) => <div key={s.id} className="date-warn">{t('clashWith', { course: s.course, kind: kindName(s), from: s.start, to: s.end })}</div>)}
+        {sug && !(e.when.slice(11, 16) === sug.time) && (
+          <div className="date-sug">
+            <span>{t(sug.reason === 'course' ? 'suggestCourse' : 'suggestAfter', { time: sug.time, course: sug.slot.course, kind: kindName(sug.slot) })}</span>
+            <button className="link" onClick={() => setWhen(e.when.slice(0, 10), sug.time)}>{t('useTime', { time: sug.time })}</button>
+          </div>
+        )}
+        {editing && (
+          <div className="date-edit">
+            <input type="date" value={date} onChange={(ev) => setDate(ev.target.value)} aria-label={t('remDay')} />
+            <input type="time" value={time} onChange={(ev) => setTime(ev.target.value)} aria-label={t('remTime')} />
+            <button className="btn small" onClick={() => { setWhen(date, time); setEditing(false) }}>{t('save')}</button>
+            <button className="link" onClick={() => setEditing(false)}>{t('cancel')}</button>
+          </div>
+        )}
+      </div>
+      <div className="date-actions">
+        <button className="btn small" onClick={onRemind}><BellIcon /> {t('remind')}</button>
+        {!editing && <button className="link" onClick={() => setEditing(true)}>{t('edit')}</button>}
+      </div>
+    </div>
+  )
+}
+
 function Row({ m, active, onOpen }: { m: Mail; active: boolean; onOpen: () => void }) {
   const next = m.dates.map((e) => ({ e, ts: whenToDate(e).getTime() })).filter((x) => x.ts > Date.now() - 3 * 3600e3).sort((a, b) => a.ts - b.ts)[0]
   return (
@@ -286,9 +349,10 @@ function Row({ m, active, onOpen }: { m: Mail; active: boolean; onOpen: () => vo
           </span>
           <span className="subject" dir="auto"><span className="hl">{m.subject}</span></span>
           <span className="snippet" dir="auto">{m.snippet}</span>
-          {(next || m.folder === 'spam') && (
+          {(next || m.folder === 'spam' || groupFit(`${m.subject}\n${m.snippet}`)) && (
             <span className="chips">
               {next && <span className={`chip due-${next.e.kind}`}>{kindLabel(next.e.kind)}: {relDay(next.e)}</span>}
+              <GroupChip text={`${m.subject}\n${m.snippet}`} />
               {m.folder === 'spam' && <span className="chip warn">{t('wasSpam')}</span>}
             </span>
           )}
@@ -298,8 +362,8 @@ function Row({ m, active, onOpen }: { m: Mail; active: boolean; onOpen: () => vo
   )
 }
 
-function MailView({ mail, onBack, onOpenSettings, onUpdate, onRemind, reloadAll }: {
-  mail: Mail; onBack: () => void; onOpenSettings: () => void; onUpdate: (m: Mail) => Promise<void>; onRemind: (e: Extracted) => void; reloadAll: () => Promise<void>
+function MailView({ mail, onBack, onOpenSettings, onUpdate, onRemind, onQuickRemind, reloadAll }: {
+  mail: Mail; onBack: () => void; onOpenSettings: () => void; onQuickRemind: (e: Extracted) => void; onUpdate: (m: Mail) => Promise<void>; onRemind: (e: Extracted) => void; reloadAll: () => Promise<void>
 }) {
   const [loading, setLoading] = useState(false)
   const [summing, setSumming] = useState(false)
@@ -352,6 +416,7 @@ function MailView({ mail, onBack, onOpenSettings, onUpdate, onRemind, reloadAll 
         </div>
       </div>
       {mail.folder === 'spam' && <p className="note warn">{t('wasSpamLong')}</p>}
+      <GroupChip text={`${mail.subject}\n${mail.body || mail.snippet}`} big />
 
       <section className="sum">
         {mail.summary ? (
@@ -372,13 +437,8 @@ function MailView({ mail, onBack, onOpenSettings, onUpdate, onRemind, reloadAll 
         <section className="dates">
           <h3>{t('datesInMail')}</h3>
           {mail.dates.map((e, i) => (
-            <div key={i} className={`date-row due-${e.kind}`}>
-              <div>
-                <div className="date-title" dir="auto">{dateTitle(e)}</div>
-                <div className="date-when">{prettyWhen(e)}{e.src === 'timetable' ? ' ' + t('fromTimetable') : e.guessed && ' ' + t('guessed')}</div>
-              </div>
-              <button className="btn small" onClick={() => onRemind(e)}><BellIcon /> {t('remind')}</button>
-            </div>
+            <DateRow key={i + e.when} e={e} text={text} onRemind={() => onQuickRemind(e)}
+              onChange={(ne) => onUpdate({ ...mail, dates: mail.dates.map((x, j) => (j === i ? ne : x)) })} />
           ))}
         </section>
       )}
