@@ -21,7 +21,8 @@ const NOISE = [
 ]
 const NOREPLY = /no-?reply|newsletter|news@|events?@|info@|marketing|notification|mailer|bulk|announce/i
 
-export const KEYWORD_REASON = 'فيه كلام عن مذاكرة أو تسليم'
+export const KEYWORD_REASON = 'r_keyword'
+export const isKeywordReason = (r?: string) => r === KEYWORD_REASON || r === 'فيه كلام عن مذاكرة أو تسليم'
 const score = (t: string, rs: RegExp[]) => rs.reduce((n, r) => n + (r.test(t) ? 1 : 0), 0)
 
 export function ruleClassify(
@@ -30,14 +31,14 @@ export function ruleClassify(
   uniDomain: string,
 ): { category: Category; source: 'rule' | 'sender'; reason: string } {
   const s = senders.get(m.fromEmail)
-  if (s) return { category: s.category, source: 'sender', reason: s.label ? `من ${s.label}` : 'إنت حددت الراسل ده' }
+  if (s) return { category: s.category, source: 'sender', reason: 'r_sender' }
   const text = `${m.subject}\n${m.snippet}`
   const st = score(text, STUDY), cs = score(text, CS), nz = score(text, NOISE)
   const bulk = NOREPLY.test(m.fromEmail)
   const fromUni = !!uniDomain && m.fromEmail.endsWith(uniDomain)
   if (st >= 1 && st >= nz && !(bulk && st === 1 && nz > 0)) return { category: 'study', source: 'rule', reason: KEYWORD_REASON }
-  if (cs >= 1 && cs > nz) return { category: 'cs', source: 'rule', reason: 'شكله ليه علاقة بالـ CS' }
+  if (cs >= 1 && cs > nz) return { category: 'cs', source: 'rule', reason: 'r_cs' }
   // A real person at the university who isn't sending an obvious event blast: keep it visible rather than risk missing it.
-  if (fromUni && !bulk && nz === 0) return { category: 'study', source: 'rule', reason: 'من حد في الجامعة' }
-  return { category: 'other', source: 'rule', reason: nz ? 'شكله إيفنت أو إعلان عام' : 'مش باين إنه يخصك' }
+  if (fromUni && !bulk && nz === 0) return { category: 'study', source: 'rule', reason: 'r_uni' }
+  return { category: 'other', source: 'rule', reason: nz ? 'r_event' : 'r_none' }
 }

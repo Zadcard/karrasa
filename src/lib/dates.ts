@@ -1,4 +1,5 @@
 import type { DateKind, Extracted } from '../types'
+import { locale, t, type Key } from './i18n'
 
 const MONTHS: Record<string, number> = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11,
   يناير: 0, فبراير: 1, مارس: 2, ابريل: 3, أبريل: 3, مايو: 4, يونيو: 5, يوليو: 6, اغسطس: 7, أغسطس: 7, سبتمبر: 8, اكتوبر: 9, أكتوبر: 9, نوفمبر: 10, ديسمبر: 11 }
@@ -16,7 +17,8 @@ function kindOf(t: string): DateKind {
   if (/lecture|section|lab|محاضر|سكشن/i.test(t)) return 'lecture'
   return 'other'
 }
-export const KIND_AR: Record<DateKind, string> = { quiz: 'كويز', exam: 'امتحان', deadline: 'تسليم', task: 'تاسك', lecture: 'محاضرة', event: 'إيفنت', other: 'ميعاد' }
+export const kindLabel = (k: DateKind) => t(`k_${k}` as Key)
+export const dateTitle = (e: Extracted) => e.title || kindLabel(e.kind)
 
 /** Offline fallback when AI is off: finds explicit dates in text. Results are marked guessed so the user confirms them. */
 export function guessDates(text: string, received: number): Extracted[] {
@@ -37,7 +39,7 @@ export function guessDates(text: string, received: number): Extracted[] {
       when += `T${pad(h)}:${tm[2] || '00'}`; allDay = false
     }
     const k = kindOf(ctx)
-    if (!out.some((o) => o.when === when)) out.push({ title: KIND_AR[k], kind: k, when, allDay, guessed: true })
+    if (!out.some((o) => o.when === when)) out.push({ title: '', kind: k, when, allDay, guessed: true })
   }
   for (const m of text.matchAll(/\b(\d{1,2})[/.-](\d{1,2})(?:[/.-](\d{2,4}))?\b/g)) {
     const [dd, mm] = [Number(m[1]), Number(m[2])]
@@ -64,16 +66,16 @@ export function whenToDate(e: Extracted) {
 
 export function prettyWhen(e: Extracted) {
   const d = whenToDate(e)
-  const day = d.toLocaleDateString('ar-EG', { weekday: 'long', day: 'numeric', month: 'short' })
-  return e.allDay ? day : `${day}، ${d.toLocaleTimeString('ar-EG', { hour: 'numeric', minute: '2-digit' })}`
+  const day = d.toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'short' })
+  const sep = locale() === 'ar-EG' ? '، ' : ', '
+  return e.allDay ? day : day + sep + d.toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' })
 }
 
 export function relDay(e: Extracted) {
-  const d = whenToDate(e); const t = new Date()
-  const diff = Math.round((new Date(ymd(d)).getTime() - new Date(ymd(t)).getTime()) / 864e5)
-  if (diff === 0) return 'النهارده'
-  if (diff === 1) return 'بكرة'
-  if (diff === 2) return 'بعد بكرة'
-  if (diff > 2 && diff < 7) return `بعد ${diff} أيام`
-  return d.toLocaleDateString('ar-EG', { day: 'numeric', month: 'short' })
+  const d = whenToDate(e); const now = new Date()
+  const diff = Math.round((new Date(ymd(d)).getTime() - new Date(ymd(now)).getTime()) / 864e5)
+  if (diff === 0) return t('today')
+  if (diff === 1) return t('tomorrow')
+  if (diff > 1 && diff < 7) return t('inDays', { n: diff })
+  return d.toLocaleDateString(locale(), { day: 'numeric', month: 'short' })
 }

@@ -42,7 +42,7 @@ export const gmail: Provider = {
     return ids
   },
   async fetchMeta(folder, ids, onProgress) {
-    return pool(ids, 6, async (id): Promise<RawMail> => {
+    return pool(ids, 10, async (id): Promise<RawMail> => {
       const m = await api<{ id: string; threadId: string; snippet: string; internalDate: string; labelIds?: string[]; payload: { headers: Hdr[] } }>(
         `${B}/messages/${id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject`)
       const h = (n: string) => m.payload.headers.find((x) => x.name.toLowerCase() === n)?.value || ''

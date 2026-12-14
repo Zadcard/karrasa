@@ -1,5 +1,6 @@
 import type { PublicClientApplication, AccountInfo } from '@azure/msal-browser'
 import type { ProviderId } from '../types'
+import { t } from './i18n'
 
 // OAuth client IDs are public (they appear in every sign-in URL), so the karrasa client is the default.
 export const GOOGLE_ID = (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined) || '125330267967-8rm2sn4k2hnu2e26rclkdt9m33hl8a27.apps.googleusercontent.com'
@@ -76,10 +77,10 @@ export async function bootAuth(): Promise<string | null> {
 
 export function describeAuthError(e: string) {
   if (/AADSTS65001|AADSTS90094|admin|consent/i.test(e))
-    return 'الجامعة قافلة إن الطالب يوافق بنفسه على تطبيقات خارجية. شوف الحل البديل في دليل الإعداد (تحويل الإيميل لـ Gmail شخصي).'
-  if (/access_denied/i.test(e)) return 'تسجيل الدخول اتلغى أو اترفض. لو الحساب مش متضاف كـ Test user في Google Cloud، ضيفه وجرب تاني.'
-  if (/org_internal|admin_policy_enforced/i.test(e)) return 'Google Workspace بتاع الجامعة مانع التطبيقات اللي مش متوثقة. شوف الحل البديل في دليل الإعداد.'
-  return 'حصلت مشكلة في تسجيل الدخول: ' + e
+    return t('errAdmin')
+  if (/access_denied/i.test(e)) return t('errDenied')
+  if (/org_internal|admin_policy_enforced/i.test(e)) return t('errPolicy')
+  return t('errGeneric', { e })
 }
 
 export class NeedsSignIn extends Error {}
