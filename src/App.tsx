@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { Category, Extracted, Mail } from './types'
 import { db } from './lib/db'
 import { bootAuth, currentProvider, GOOGLE_ID, MS_ID, NeedsSignIn, signIn, signOut } from './lib/auth'
+import { cloudPull, cloudPush } from './lib/cloud'
 import { provider, syncAll, aiPass, senderMap, uniDomain, migrateLabels, retimeAll, type SyncReport, type SyncState } from './lib/sync'
 import { clashes, getSlots, groupFit, myGroups, sameGroup, mentionsNextClass, suggestTime, withTimetable } from './lib/timetable'
 import { macChrome, openInCalendar, reminderInput } from './lib/reminders'
@@ -81,6 +82,8 @@ export default function App() {
       await reload()
       let ok = false
       if (currentProvider()) { try { await provider().profile(); ok = true } catch { ok = false } }
+      // settings saved from another device or browser on the same account
+      if (ok && await cloudPull() && !sessionStorage.getItem('cloud_reload')) { sessionStorage.setItem('cloud_reload', '1'); location.reload(); return }
       setSignedIn(ok)
       setReady(true)
       if (ok) runSync()
@@ -89,6 +92,15 @@ export default function App() {
 
   // demo text follows the language switch
   useEffect(() => { if (DEMO && ready) db.putMails(demoMails()).then(reload) }, [lang, ready, reload])
+
+  // save setting changes to the account now and then, and when the app goes to the background
+  useEffect(() => {
+    if (!signedIn || DEMO) return
+    const id = setInterval(cloudPush, 20000)
+    const f = () => { if (document.visibilityState === 'hidden') cloudPush() }
+    document.addEventListener('visibilitychange', f)
+    return () => { clearInterval(id); document.removeEventListener('visibilitychange', f) }
+  }, [signedIn])
 
   // refresh when the app comes back to the foreground
   useEffect(() => {
@@ -212,7 +224,7 @@ export default function App() {
         {open ? (
           <MailView key={open.id} mail={open} onBack={() => setOpenId(null)} onOpenSettings={() => { setOpenId(null); setSettings(true); setTimeout(() => document.getElementById('timetable')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80) }} onUpdate={update} onRemind={(e) => setReminder({ mail: open, e })} onQuickRemind={(e) => quickRemind(open, e)} reloadAll={reload} />
         ) : settings ? (
-          <Settings onBack={async () => { await retimeAll(); setSettings(false); reload() }}
+          <Settings onBack={async () => { await retimeAll(); setSettings(false); reload(); cloudPush() }}
             onRunAi={async () => { setSettings(false); await aiPass(setSync, reload); setSync({ phase: 'done' }); reload() }}
             onSignOut={async () => { await signOut(); await db.clearAll(); location.reload() }} />
         ) : (
@@ -299,39 +311,52 @@ function GroupChip({ text, big }: { text: string; big?: boolean }) {
 
 const kindName = (s: ClassSlot) => t(s.kind === 'lab' ? 'ttLab' : s.kind === 'section' ? 'ttSection' : 'ttLecture').toLowerCase()
 
-function DateRow({ e, text, onRemind, onChange }: { e: Extracted; text: string; onRemind: () => void; onChange: (e: Extracted) => void }) {
-  const [editing, setEditing] = useState(false)
-  const [date, setDate] = useState(e.when.slice(0, 10))
-  const [time, setTime] = useState(e.allDay ? '' : e.when.slice(11, 16))
+function DateRow({ e, text, onRemind, onChange }: { e: Extracted; text: string; onRemind: (e: Extracted) => void; onChange: (e: Extracted) => void }) {
   const hit = clashes(e, text)
   const sug = e.src === 'user' ? null : suggestTime(e, text)
+  const unsure = e.src !== 'user' && (e.allDay || !!e.guessed || !!sug)
+  // 'edit' changes the saved time; 'remind' picks the time and adds it to the calendar in one go
+  const [mode, setMode] = useState<null | 'edit' | 'remind'>(null)
+  const [date, setDate] = useState(e.when.slice(0, 10))
+  const [time, setTime] = useState(e.allDay ? '' : e.when.slice(11, 16))
   const g = e.group ? groupFit(text, e.group) : null
-  const setWhen = (d: string, tm: string) => onChange({ ...e, when: tm ? `${d}T${tm}` : d, allDay: !tm, guessed: false, src: 'user' })
+  const withWhen = (d: string, tm: string): Extracted => ({ ...e, when: tm ? `${d}T${tm}` : d, allDay: !tm, guessed: false, src: 'user' })
+  const setWhen = (d: string, tm: string) => onChange(withWhen(d, tm))
+  const open = (m: 'edit' | 'remind') => { setDate(e.when.slice(0, 10)); setTime(sug?.time || (e.allDay ? '' : e.when.slice(11, 16))); setMode(m) }
+  const save = () => {
+    const ne = withWhen(date, time)
+    onChange(ne)
+    if (mode === 'remind') onRemind(ne)
+    setMode(null)
+  }
   return (
     <div className={`date-row due-${e.kind} ${g?.fit === 'other' ? 'not-mine' : ''}`}>
       <div className="date-main">
         <div className="date-title" dir="auto">{dateTitle(e)}{g && <> <span className={`chip group-${g.fit}`}>{g.fit === 'mine' ? t('groupMine') : t('groupOther', { g: e.group! })}</span></>}</div>
-        <div className="date-when">{prettyWhen(e)}{e.src === 'timetable' ? ' ' + t('fromTimetable') : e.guessed && ' ' + t('guessed')}</div>
+        <div className="date-when">{prettyWhen(e)}{e.src === 'timetable' ? ' ' + t('fromTimetable') : e.guessed && ' ' + t('guessed')}{e.allDay && e.src !== 'user' && ` · ${t('noTimeGiven')}`}</div>
         {hit.map((s) => <div key={s.id} className="date-warn">{t('clashWith', { course: s.course, kind: kindName(s), from: s.start, to: s.end })}</div>)}
-        {sug && !(e.when.slice(11, 16) === sug.time) && (
+        {sug && !(e.when.slice(11, 16) === sug.time) && !mode && (
           <div className="date-sug">
-            <span>{t(sug.reason === 'course' ? 'suggestCourse' : 'suggestAfter', { time: sug.time, course: sug.slot.course, kind: kindName(sug.slot) })}</span>
+            <span>{t(sug.reason === 'room' ? 'suggestRoom' : sug.reason === 'course' ? 'suggestCourse' : 'suggestAfter', { time: sug.time, course: sug.slot.course, kind: kindName(sug.slot) })}</span>
             <button className="link" onClick={() => setWhen(e.when.slice(0, 10), sug.time)}>{t('useTime', { time: sug.time })}</button>
           </div>
         )}
-        {editing && (
+        {mode && (
           <div className="date-edit">
+            {mode === 'remind' && <span className="date-edit-hint">{t('confirmTime')}</span>}
             <input type="date" value={date} onChange={(ev) => setDate(ev.target.value)} aria-label={t('remDay')} />
             <input type="time" value={time} onChange={(ev) => setTime(ev.target.value)} aria-label={t('remTime')} />
-            <button className="btn small" onClick={() => { setWhen(date, time); setEditing(false) }}>{t('save')}</button>
-            <button className="link" onClick={() => setEditing(false)}>{t('cancel')}</button>
+            <button className={`btn small ${mode === 'remind' ? 'primary' : ''}`} onClick={save}>{mode === 'remind' ? <><BellIcon /> {t('addToCal')}</> : t('save')}</button>
+            <button className="link" onClick={() => setMode(null)}>{t('cancel')}</button>
           </div>
         )}
       </div>
-      <div className="date-actions">
-        <button className="btn small" onClick={onRemind}><BellIcon /> {t('remind')}</button>
-        {!editing && <button className="link" onClick={() => setEditing(true)}>{t('edit')}</button>}
-      </div>
+      {!mode && (
+        <div className="date-actions">
+          <button className="btn small" onClick={() => (unsure ? open('remind') : onRemind(e))}><BellIcon /> {t('remind')}</button>
+          <button className="link" onClick={() => open('edit')}>{t('edit')}</button>
+        </div>
+      )}
     </div>
   )
 }
@@ -437,7 +462,7 @@ function MailView({ mail, onBack, onOpenSettings, onUpdate, onRemind, onQuickRem
         <section className="dates">
           <h3>{t('datesInMail')}</h3>
           {mail.dates.map((e, i) => (
-            <DateRow key={i + e.when} e={e} text={text} onRemind={() => onQuickRemind(e)}
+            <DateRow key={i + e.when} e={e} text={text} onRemind={(x) => onQuickRemind(x)}
               onChange={(ne) => onUpdate({ ...mail, dates: mail.dates.map((x, j) => (j === i ? ne : x)) })} />
           ))}
         </section>

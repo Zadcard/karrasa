@@ -5,6 +5,8 @@ import { aiErrorText, aiOn, imageForAi, readTimetable, testAi } from './lib/ai'
 import { catLabel } from './App'
 import { locale, setLang, setTheme, t, usePrefs, type Lang, type Theme } from './lib/i18n'
 import { getSlots, myGroups, newSlot, saveSlots, setMyGroups } from './lib/timetable'
+import { cloudOn, cloudPush } from './lib/cloud'
+import { currentProvider, googleSignIn } from './lib/auth'
 import { alertPref, calPref, setAlertPref, setCalPref, type CalPref } from './lib/reminders'
 
 function Seg<T extends string>({ value, options, onChange, label }: { value: T; options: { v: T; label: string }[]; onChange: (v: T) => void; label: string }) {
@@ -100,7 +102,7 @@ function Timetable() {
           <p><b>{t('ttFound', { n: found.length })}</b> {t('ttCheck')}</p>
           <ul>
             {found.map((c, i) => (
-              <li key={i}><b dir="auto">{c.course}</b><span>{t(c.kind === 'lab' ? 'ttLab' : c.kind === 'section' ? 'ttSection' : 'ttLecture')}</span><span>{dayName(c.day)}</span><span dir="ltr">{c.start}{c.end && `–${c.end}`}</span><span>{c.group ? `G${c.group.replace(/^G/i, '')}` : ''}</span></li>
+              <li key={i}><b dir="auto">{c.course}</b><span>{t(c.kind === 'lab' ? 'ttLab' : c.kind === 'section' ? 'ttSection' : 'ttLecture')}</span><span>{dayName(c.day)}</span><span dir="ltr">{c.start}{c.end && `–${c.end}`}</span><span>{[c.group ? `G${c.group.replace(/^G/i, '')}` : '', c.room].filter(Boolean).join(' ')}</span></li>
             ))}
           </ul>
           <div className="row-btns">
@@ -120,6 +122,9 @@ function Timetable() {
             <li key={s.id} className="tt-row">
               <label className="tt-course">{t('ttCourse')}
                 <input dir="auto" value={s.course} placeholder="CS315x" onChange={(e) => edit(s.id, { course: e.target.value })} />
+              </label>
+              <label>{t('ttRoom')}
+                <input dir="auto" value={s.room || ''} placeholder="B201" onChange={(e) => edit(s.id, { room: e.target.value })} />
               </label>
               <label>{t('ttType')}
                 <select value={s.kind} onChange={(e) => edit(s.id, { kind: e.target.value as SlotKind })}>
@@ -143,6 +148,15 @@ function Timetable() {
       <button className="btn" onClick={() => put([...slots, newSlot(slots[slots.length - 1])])}>{t('ttAdd')}</button>
     </div>
   )
+}
+
+function CloudStatus() {
+  const [on, setOn] = useState<boolean | null>(null)
+  useEffect(() => { cloudPush().then(() => setOn(cloudOn())) }, [])
+  if (on === null) return null
+  return on
+    ? <p className="note cloud-ok">{t('cloudOk')}</p>
+    : <p className="note">{t('cloudOff')} <button className="link" onClick={googleSignIn}>{t('cloudSignIn')}</button></p>
 }
 
 export function Settings({ onBack, onRunAi, onSignOut }: { onBack: () => void; onRunAi: () => void; onSignOut: () => void }) {
@@ -217,6 +231,7 @@ export function Settings({ onBack, onRunAi, onSignOut }: { onBack: () => void; o
       <div className="card">
         <h3>{t('account')}</h3>
         <p className="fine" dir="ltr">{localStorage.getItem('email')}</p>
+        {currentProvider() === 'google' && <CloudStatus />}
         <button className="btn danger" onClick={onSignOut}>{t('signOut')}</button>
       </div>
     </section>

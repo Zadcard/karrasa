@@ -1,7 +1,7 @@
 import type { Category, ClassSlot, Extracted, Mail, SlotKind } from '../types'
 import { ymd } from './dates'
 import { getLang, t } from './i18n'
-import { myGroups, timetableForPrompt } from './timetable'
+import { myGroups, sensibleTime, timetableForPrompt } from './timetable'
 
 const LANG_NAME = () => (getLang() === 'ar' ? 'Egyptian Arabic (عامية مصرية)' : 'clear, simple English')
 
@@ -15,9 +15,10 @@ Today is ${ymd(new Date())} (${new Date().toLocaleDateString('en-US', { weekday:
 const DATE_RULES = () => `"dates": every concrete upcoming date the student should act on (quiz, exam, deadline, task, lecture change, event).
 Each item: {"title": short title in ${LANG_NAME()} naming the course if known e.g. "Data Structures quiz", "kind": one of quiz|exam|deadline|task|lecture|event|other,
 "when": "YYYY-MM-DDTHH:mm" if a time is known else "YYYY-MM-DD", "allDay": true if no time,
-"group": the group it is for if the email says (e.g. "3" or "2B"), else null,
+"group": the group it is for if the email says (e.g. "3" or "2B"), else null, "room": the room or hall it says (e.g. "B201"), else null,
 "guessed": true if you inferred the time rather than reading it}. Resolve relative dates ("next Sunday") from the email's sent date.
-If a date has a day but no time and the timetable has that course on that day, use that class's start time and set "guessed": true. Empty array if none.`
+If a date has a day but no time: when the timetable has a class that day in the same room, use that class's start time; otherwise when it has that course that day, use that class's start time; set "guessed": true either way.
+Times written without am/pm follow university hours: 8 to 11 are morning, 12 is noon, 1 to 7 are afternoon (e.g. "2:30" is 14:30). Empty array if none.`
 
 type Part = { text: string } | { inlineData: { mimeType: string; data: string } }
 
@@ -150,14 +151,15 @@ const hhmm = (v: string) => {
 export async function readTimetable(input: { image?: { mimeType: string; data: string }; text?: string }): Promise<Omit<ClassSlot, 'id'>[]> {
   const res = await call(`This is a university student's weekly timetable${input.image ? ' (a photo or screenshot, possibly from the "Student Zone" portal)' : ''}.
 List every weekly class in it. Return JSON {"classes":[{"course": the course code if shown (e.g. "CS315x"), otherwise a short course name,
-"kind": "lecture" | "section" | "lab" (tutorials count as section), "day": English weekday name, "start": "HH:mm" 24-hour, "end": "HH:mm" 24-hour, "group": the group or section number shown for this class (e.g. "3", "G2", "2B") or null}]}.
+"kind": "lecture" | "section" | "lab" (tutorials count as section), "day": English weekday name, "start": "HH:mm" 24-hour, "end": "HH:mm" 24-hour, "group": the group or section number shown for this class (e.g. "3", "G2", "2B") or null, "room": the room, hall or lab shown for this class (e.g. "B201", "Hall 5") or null}]}.
 Read times carefully; a 12-hour time like 2:30 in an afternoon slot is 14:30. Skip breaks, empty slots and office hours. If nothing looks like a timetable, return {"classes":[]}.
-${input.text ? `Timetable text:\n${input.text.slice(0, 15000)}` : ''}`, input.image ? [{ inlineData: input.image }] : []) as { classes?: { course?: string; kind?: string; day?: string; start?: string; end?: string; group?: string | null }[] }
+${input.text ? `Timetable text:\n${input.text.slice(0, 15000)}` : ''}`, input.image ? [{ inlineData: input.image }] : []) as { classes?: { course?: string; kind?: string; day?: string; start?: string; end?: string; group?: string | null; room?: string | null }[] }
   return (res.classes || []).map((c) => ({
     course: (c.course || '').trim(),
     kind: (/lab|practical/i.test(c.kind || '') ? 'lab' : /section|tutorial|tut/i.test(c.kind || '') ? 'section' : 'lecture') as SlotKind,
     day: DAY_NUM[(c.day || '').toLowerCase()] ?? -1,
-    start: hhmm(c.start || ''), end: hhmm(c.end || ''), group: (c.group || '').toString().trim() || undefined,
+    start: sensibleTime(hhmm(c.start || '')), end: sensibleTime(hhmm(c.end || '')), group: (c.group || '').toString().trim() || undefined,
+    room: (c.room || '').toString().trim() || undefined,
   })).filter((c) => c.course && c.day >= 0 && c.start)
 }
 
