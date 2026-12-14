@@ -8,6 +8,7 @@ import { ruleClassify, isKeywordReason } from './classify'
 import { t } from './i18n'
 import { aiOn, classifyBatch } from './ai'
 import { guessDates } from './dates'
+import { withTimetable } from './timetable'
 
 export const provider = (): Provider => (currentProvider() === 'microsoft' ? graph : gmail)
 
@@ -54,7 +55,7 @@ export async function syncAll(onState: (s: SyncState) => void, onChunk?: () => v
           id: r.id, provider: currentProvider()!, folder, fromName: r.fromName, fromEmail: r.fromEmail, subject: r.subject,
           snippet: r.snippet, date: r.date, seen: !r.unread, webLink: r.webLink,
           category: c.category, catSource: c.source, catReason: c.reason,
-          dates: !aiOn() && c.category === 'study' ? guessDates(`${r.subject}\n${r.snippet}`, r.date) : [],
+          dates: withTimetable(`${r.subject}\n${r.snippet}`, r.date, !aiOn() && c.category === 'study' ? guessDates(`${r.subject}\n${r.snippet}`, r.date) : []),
         }
       })
       await db.putMails(mails)
@@ -89,11 +90,40 @@ export async function aiPass(onState: (s: SyncState) => void, onChunk?: () => vo
       if (r && ['study', 'cs', 'other'].includes(r.category)) {
         // Never let AI demote something the keyword rules flagged as coursework: a false alarm beats a missed quiz.
         if (!(m.category === 'study' && r.category === 'other' && isKeywordReason(m.catReason))) { m.category = r.category; m.catSource = 'ai'; m.catReason = r.reason }
-        if (r.dates?.length) m.dates = r.dates
+        m.dates = withTimetable(`${m.subject}\n${m.body || m.snippet}`, m.date, r.dates?.length ? r.dates : m.dates)
       }
     }
     await db.putMails(batch)
     onChunk?.()
     if (i + 20 < todo.length) await new Promise((r) => setTimeout(r, 7000))
   }
+}
+
+/** After the timetable changes, redo the "next lecture" dates on every saved mail. */
+export async function retimeAll() {
+  const all = await db.allMails()
+  const changed = all.filter((m) => {
+    const next = withTimetable(`${m.subject}\n${m.body || m.snippet}`, m.date, m.dates)
+    if (JSON.stringify(next) === JSON.stringify(m.dates)) return false
+    m.dates = next; return true
+  })
+  if (changed.length) await db.putMails(changed)
+}
+
+/** One-time clean-up of things older versions saved in Arabic, so English mode shows no Arabic labels. */
+export async function migrateLabels() {
+  if (localStorage.getItem('labels_v3')) return
+  const senders = await senderMap()
+  const ar = /[\u0600-\u06FF]/
+  const all = await db.allMails()
+  const changed = all.filter((m) => {
+    let hit = false
+    if ((m.catSource === 'rule' || m.catSource === 'sender') && m.catReason && !m.catReason.startsWith('r_')) {
+      m.catReason = ruleClassify(m, senders, uniDomain()).reason; hit = true
+    }
+    for (const d of m.dates) if (d.guessed && ar.test(d.title)) { d.title = ''; hit = true }
+    return hit
+  })
+  if (changed.length) await db.putMails(changed)
+  localStorage.setItem('labels_v3', '1')
 }

@@ -1,5 +1,5 @@
 import type { DateKind, Extracted } from '../types'
-import { locale, t, type Key } from './i18n'
+import { getLang, locale, t, type Key } from './i18n'
 
 const MONTHS: Record<string, number> = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11,
   يناير: 0, فبراير: 1, مارس: 2, ابريل: 3, أبريل: 3, مايو: 4, يونيو: 5, يوليو: 6, اغسطس: 7, أغسطس: 7, سبتمبر: 8, اكتوبر: 9, أكتوبر: 9, نوفمبر: 10, ديسمبر: 11 }
@@ -18,7 +18,9 @@ function kindOf(t: string): DateKind {
   return 'other'
 }
 export const kindLabel = (k: DateKind) => t(`k_${k}` as Key)
-export const dateTitle = (e: Extracted) => e.title || kindLabel(e.kind)
+export const hasArabic = (s?: string | null) => !!s && /[\u0600-\u06FF]/.test(s)
+/** Titles saved by older versions (or by AI while the app was in Arabic) fall back to the kind label in English mode. */
+export const dateTitle = (e: Extracted) => (e.title && !(getLang() === 'en' && hasArabic(e.title)) ? e.title : kindLabel(e.kind))
 
 /** Offline fallback when AI is off: finds explicit dates in text. Results are marked guessed so the user confirms them. */
 export function guessDates(text: string, received: number): Extracted[] {

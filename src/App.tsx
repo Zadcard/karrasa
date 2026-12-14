@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { Category, Extracted, Mail } from './types'
 import { db } from './lib/db'
 import { bootAuth, currentProvider, GOOGLE_ID, MS_ID, NeedsSignIn, signIn, signOut } from './lib/auth'
-import { provider, syncAll, aiPass, senderMap, uniDomain, type SyncReport, type SyncState } from './lib/sync'
+import { provider, syncAll, aiPass, senderMap, uniDomain, migrateLabels, retimeAll, type SyncReport, type SyncState } from './lib/sync'
+import { getSlots, mentionsNextClass, withTimetable } from './lib/timetable'
 import { aiOn, summarize } from './lib/ai'
 import { ruleClassify } from './lib/classify'
 import { dateTitle, guessDates, kindLabel, prettyWhen, relDay, whenToDate } from './lib/dates'
@@ -72,6 +73,7 @@ export default function App() {
         await reload(); setSignedIn(true); setReady(true); return
       }
       await db.dropOldDemo()
+      await migrateLabels()
       setAuthError(await bootAuth())
       setReport((await db.get<SyncReport>('last_sync')) || null)
       await reload()
@@ -199,9 +201,9 @@ export default function App() {
 
       <section className="pane-read">
         {open ? (
-          <MailView key={open.id} mail={open} onBack={() => setOpenId(null)} onUpdate={update} onRemind={(e) => setReminder({ mail: open, e })} reloadAll={reload} />
+          <MailView key={open.id} mail={open} onBack={() => setOpenId(null)} onOpenSettings={() => { setOpenId(null); setSettings(true); setTimeout(() => document.getElementById('timetable')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80) }} onUpdate={update} onRemind={(e) => setReminder({ mail: open, e })} reloadAll={reload} />
         ) : settings ? (
-          <Settings onBack={() => { setSettings(false); reload() }}
+          <Settings onBack={async () => { await retimeAll(); setSettings(false); reload() }}
             onRunAi={async () => { setSettings(false); await aiPass(setSync, reload); setSync({ phase: 'done' }); reload() }}
             onSignOut={async () => { await signOut(); await db.clearAll(); location.reload() }} />
         ) : (
@@ -296,21 +298,21 @@ function Row({ m, active, onOpen }: { m: Mail; active: boolean; onOpen: () => vo
   )
 }
 
-function MailView({ mail, onBack, onUpdate, onRemind, reloadAll }: {
-  mail: Mail; onBack: () => void; onUpdate: (m: Mail) => Promise<void>; onRemind: (e: Extracted) => void; reloadAll: () => Promise<void>
+function MailView({ mail, onBack, onOpenSettings, onUpdate, onRemind, reloadAll }: {
+  mail: Mail; onBack: () => void; onOpenSettings: () => void; onUpdate: (m: Mail) => Promise<void>; onRemind: (e: Extracted) => void; reloadAll: () => Promise<void>
 }) {
   const [loading, setLoading] = useState(false)
   const [summing, setSumming] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [always, setAlways] = useState(false)
 
-  useEffect(() => { if (matchMedia('(max-width: 959px)').matches) window.scrollTo({ top: 0 }) }, [])
+  useEffect(() => { window.scrollTo({ top: 0 }); document.querySelector('.pane-read')?.scrollTo({ top: 0 }) }, [])
   useEffect(() => {
     if (!mail.seen) onUpdate({ ...mail, seen: true })
     if (mail.body !== undefined || DEMO) return
     setLoading(true)
     provider().body(mail.id).then((body) => {
-      const dates = mail.dates.length || aiOn() ? mail.dates : guessDates(`${mail.subject}\n${body}`, mail.date)
+      const dates = withTimetable(`${mail.subject}\n${body}`, mail.date, mail.dates.length || aiOn() ? mail.dates : guessDates(`${mail.subject}\n${body}`, mail.date))
       onUpdate({ ...mail, seen: true, body, dates })
     }).catch((e) => setErr(e instanceof NeedsSignIn ? t('needSignInBody') : String(e).slice(0, 160)))
       .finally(() => setLoading(false))
@@ -322,10 +324,13 @@ function MailView({ mail, onBack, onUpdate, onRemind, reloadAll }: {
     setSumming(true); setErr(null)
     try {
       const r = await summarize(mail, mail.body || mail.snippet)
-      await onUpdate({ ...mail, summary: r.summary, action: r.action, dates: r.dates?.length ? r.dates : mail.dates })
+      await onUpdate({ ...mail, summary: r.summary, action: r.action, dates: withTimetable(`${mail.subject}\n${mail.body || mail.snippet}`, mail.date, r.dates?.length ? r.dates : mail.dates) })
     } catch (e) { setErr(String(e).includes('RATE') ? t('rateLimited') : String(e).slice(0, 200)) }
     setSumming(false)
   }
+
+  const text = `${mail.subject}\n${mail.body || mail.snippet}`
+  const needsTimetable = mail.category !== 'other' && mentionsNextClass(text) && !mail.dates.some((d) => d.src === 'timetable')
 
   const setCat = async (c: Category) => {
     await onUpdate({ ...mail, category: c, catSource: 'user', catReason: 'r_user' })
@@ -370,12 +375,15 @@ function MailView({ mail, onBack, onUpdate, onRemind, reloadAll }: {
             <div key={i} className={`date-row due-${e.kind}`}>
               <div>
                 <div className="date-title" dir="auto">{dateTitle(e)}</div>
-                <div className="date-when">{prettyWhen(e)}{e.guessed && ' ' + t('guessed')}</div>
+                <div className="date-when">{prettyWhen(e)}{e.src === 'timetable' ? ' ' + t('fromTimetable') : e.guessed && ' ' + t('guessed')}</div>
               </div>
               <button className="btn small" onClick={() => onRemind(e)}><BellIcon /> {t('remind')}</button>
             </div>
           ))}
         </section>
+      )}
+      {needsTimetable && (
+        <p className="note tt-hint">{t(getSlots().length ? 'ttNoMatch' : 'ttHint')} <button className="link" onClick={onOpenSettings}>{t('ttOpen')}</button></p>
       )}
       <button className="link add-date" onClick={() => onRemind({ title: mail.subject.slice(0, 60), kind: 'task', when: new Date(Date.now() + 864e5).toISOString().slice(0, 10), allDay: true })}>
         {t('addOtherDate')}

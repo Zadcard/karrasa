@@ -9,6 +9,8 @@ export interface Extracted {
   when: string
   allDay: boolean
   guessed?: boolean
+  /** worked out from the user's weekly timetable ("quiz in the next lecture") */
+  src?: 'timetable'
 }
 
 export interface Mail {
@@ -36,4 +38,15 @@ export interface SenderRule {
   email: string
   category: Category
   label?: string
+}
+
+export type SlotKind = 'lecture' | 'section' | 'lab'
+/** One weekly class in the user's timetable. day: 0 = Sunday … 6 = Saturday; times are "HH:mm". */
+export interface ClassSlot {
+  id: string
+  course: string
+  kind: SlotKind
+  day: number
+  start: string
+  end: string
 }
