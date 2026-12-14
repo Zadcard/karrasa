@@ -68,6 +68,7 @@ export default function App() {
         setReport({ at: Date.now(), inboxServer: 7, inboxLocal: 7, spamFound: 1, windowDays: 120, newCount: 8 })
         await reload(); setSignedIn(true); setReady(true); return
       }
+      await db.dropOldDemo()
       setAuthError(await bootAuth())
       setReport((await db.get<SyncReport>('last_sync')) || null)
       await reload()
