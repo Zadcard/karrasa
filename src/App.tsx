@@ -5,37 +5,40 @@ import { bootAuth, currentProvider, GOOGLE_ID, MS_ID, NeedsSignIn, signIn, signO
 import { provider, syncAll, aiPass, senderMap, uniDomain, type SyncReport, type SyncState } from './lib/sync'
 import { aiOn, summarize } from './lib/ai'
 import { ruleClassify } from './lib/classify'
-import { guessDates, KIND_AR, prettyWhen, relDay, whenToDate } from './lib/dates'
+import { dateTitle, guessDates, kindLabel, prettyWhen, relDay, whenToDate } from './lib/dates'
+import { locale, reasonText, t, usePrefs, type Key } from './lib/i18n'
 import { Settings } from './Settings'
+import { ReminderSheet } from './ReminderSheet'
 import { demoMails } from './lib/demo'
 
 const DEMO = new URLSearchParams(location.search).has('demo')
-import { ReminderSheet } from './ReminderSheet'
 
 type Tab = Category | 'all'
-const TABS: { id: Tab; label: string; hint: string }[] = [
-  { id: 'study', label: 'للدراسة', hint: 'كويزات وتسليمات وكل حاجة من الدكاترة والمعيدين' },
-  { id: 'cs', label: 'يستاهل', hint: 'فرص وحاجات CS ممكن تفيدك' },
-  { id: 'other', label: 'الباقي', hint: 'إيفنتات وإعلانات عامة. موجودة لو احتجتها' },
-  { id: 'all', label: 'الكل', hint: 'كل رسايلك من غير فلترة' },
+const TABS: { id: Tab; label: Key; hint: Key }[] = [
+  { id: 'study', label: 'tabStudy', hint: 'hintStudy' },
+  { id: 'cs', label: 'tabCs', hint: 'hintCs' },
+  { id: 'other', label: 'tabOther', hint: 'hintOther' },
+  { id: 'all', label: 'tabAll', hint: 'hintAll' },
 ]
-export const CAT_AR: Record<Category, string> = { study: 'للدراسة', cs: 'يستاهل', other: 'الباقي' }
+export const catLabel = (c: Category) => t(c === 'study' ? 'tabStudy' : c === 'cs' ? 'tabCs' : 'tabOther')
 
-function timeAgo(t: number) {
-  const m = Math.round((Date.now() - t) / 60000)
-  if (m < 1) return 'دلوقتي'
-  if (m < 60) return `من ${m} دقيقة`
+function timeAgo(ts: number) {
+  const m = Math.round((Date.now() - ts) / 60000)
+  if (m < 1) return t('justNow')
+  if (m < 60) return t('minsAgo', { n: m })
   const h = Math.round(m / 60)
-  if (h < 24) return `من ${h} ساعة`
-  return new Date(t).toLocaleDateString('ar-EG', { day: 'numeric', month: 'short' })
+  if (h < 24) return t('hoursAgo', { n: h })
+  return new Date(ts).toLocaleDateString(locale(), { day: 'numeric', month: 'short' })
 }
-function shortDate(t: number) {
-  const d = new Date(t), now = new Date()
-  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString('ar-EG', { hour: 'numeric', minute: '2-digit' })
-  return d.toLocaleDateString('ar-EG', { day: 'numeric', month: 'short' })
+function shortDate(ts: number) {
+  const d = new Date(ts), now = new Date()
+  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' })
+  return d.toLocaleDateString(locale(), { day: 'numeric', month: 'short' })
 }
+const initials = (name: string) => name.replace(/^(dr|eng|prof)\.?\s+/i, '').split(/\s+/).slice(0, 2).map((w) => w[0] || '').join('').toUpperCase()
 
 export default function App() {
+  const { lang } = usePrefs()
   const [ready, setReady] = useState(false)
   const [authError, setAuthError] = useState<string | null>(null)
   const [signedIn, setSignedIn] = useState(false)
@@ -53,7 +56,7 @@ export default function App() {
   const runSync = useCallback(async () => {
     if (DEMO) return
     try {
-      setReport(await syncAll(setSync))
+      setReport(await syncAll(setSync, reload))
     } catch (e) {
       if (e instanceof NeedsSignIn) { setSignedIn(false); setSync({ phase: 'idle' }); return }
       setSync({ phase: 'error', message: String(e).slice(0, 200) })
@@ -80,9 +83,12 @@ export default function App() {
     })()
   }, [reload, runSync])
 
+  // demo text follows the language switch
+  useEffect(() => { if (DEMO && ready) db.putMails(demoMails()).then(reload) }, [lang, ready, reload])
+
   // refresh when the app comes back to the foreground
   useEffect(() => {
-    const f = () => { if (document.visibilityState === 'visible' && signedIn && sync.phase !== 'fetching' && sync.phase !== 'listing') runSync() }
+    const f = () => { if (document.visibilityState === 'visible' && signedIn && !['fetching', 'listing', 'ai'].includes(sync.phase)) runSync() }
     document.addEventListener('visibilitychange', f)
     return () => document.removeEventListener('visibilitychange', f)
   }, [signedIn, sync.phase, runSync])
@@ -102,93 +108,145 @@ export default function App() {
   const upcoming = useMemo(() => {
     const now = Date.now() - 3 * 3600e3
     return mails.filter((m) => m.category !== 'other')
-      .flatMap((m) => m.dates.map((e) => ({ m, e, t: whenToDate(e).getTime() })))
-      .filter((x) => x.t > now && x.t < now + 45 * 864e5)
-      .sort((a, b) => a.t - b.t).slice(0, 12)
+      .flatMap((m) => m.dates.map((e) => ({ m, e, ts: whenToDate(e).getTime() })))
+      .filter((x) => x.ts > now && x.ts < now + 45 * 864e5)
+      .sort((a, b) => a.ts - b.ts).slice(0, 12)
   }, [mails])
 
   const update = async (m: Mail) => { await db.putMail(m); setMails((ms) => ms.map((x) => (x.id === m.id ? m : x))) }
+  const openMail = (id: string) => { setSettings(false); setOpenId(id) }
+  const pickTab = (id: Tab) => { setTab(id); setOpenId(null); setSettings(false); window.scrollTo({ top: 0 }) }
 
   if (!ready) return <div className="splash"><Wordmark /></div>
   if (!signedIn && !mails.length) return <Login error={authError} />
 
   const open = openId ? mails.find((m) => m.id === openId) : null
+  const busy = ['listing', 'fetching'].includes(sync.phase)
+  const reading = !!open || settings
 
   return (
-    <div className="app">
-      {!signedIn && (
-        <button className="banner" onClick={() => signIn(currentProvider() || 'google')}>
-          الجلسة خلصت. دوس هنا عشان تدخل تاني وتجيب الجديد
-        </button>
-      )}
-      {open ? (
-        <MailView mail={open} onBack={() => setOpenId(null)} onUpdate={update} onRemind={(e) => setReminder({ mail: open, e })} reloadAll={reload} />
-      ) : settings ? (
-        <Settings onBack={() => { setSettings(false); reload() }} onRunAi={async () => { setSettings(false); await aiPass(setSync); setSync({ phase: 'done' }); reload() }}
-          onSignOut={async () => { await signOut(); await db.clearAll(); location.reload() }} />
-      ) : (
-        <>
-          <header className="top">
-            <Wordmark />
-            <button className="icon-btn" aria-label="الإعدادات" onClick={() => setSettings(true)}>
-              <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7Zm7.4-2.5.1-1-.1-1 2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3h-4l-.4 2.9c-.6.3-1.2.6-1.7 1l-2.5-1-2 3.5L6.5 11l-.1 1 .1 1-2.1 1.6 2 3.5 2.5-1c.5.4 1.1.7 1.7 1L11 21h4l.4-2.9c.6-.3 1.2-.6 1.7-1l2.5 1 2-3.5-2.1-1.6Z" /></svg>
+    <div className="shell" data-reading={reading || undefined}>
+      <aside className="side">
+        <Wordmark />
+        <nav className="side-nav">
+          {TABS.map((x) => (
+            <button key={x.id} className={`side-item tab-${x.id}`} aria-current={tab === x.id && !settings} onClick={() => pickTab(x.id)}>
+              <span className="side-dot" aria-hidden />
+              <span className="side-label">{t(x.label)}</span>
+              {counts[x.id] > 0 && <b className="count">{counts[x.id]}</b>}
             </button>
-          </header>
-          <SyncLine sync={sync} report={report} onSync={runSync} />
-          {upcoming.length > 0 && (
-            <section className="upcoming" aria-label="جاي قريب">
-              <h2>جاي قريب</h2>
-              <div className="strip">
-                {upcoming.map(({ m, e }, i) => (
-                  <button key={m.id + i} className={`due due-${e.kind}`} onClick={() => setOpenId(m.id)}>
-                    <span className="due-when">{relDay(e)}</span>
-                    <span className="due-title">{e.title || KIND_AR[e.kind]}</span>
-                    <span className="due-time">{prettyWhen(e)}</span>
+          ))}
+        </nav>
+        {upcoming.length > 0 && (
+          <section className="side-up" aria-label={t('upcoming')}>
+            <h2>{t('upcoming')}</h2>
+            <ol>
+              {upcoming.slice(0, 6).map(({ m, e }, i) => (
+                <li key={m.id + i}>
+                  <button className={`up-row due-${e.kind}`} onClick={() => openMail(m.id)}>
+                    <span className="up-when">{relDay(e)}</span>
+                    <span className="up-title">{dateTitle(e)}</span>
                   </button>
-                ))}
-              </div>
-            </section>
+                </li>
+              ))}
+            </ol>
+          </section>
+        )}
+        <div className="side-foot">
+          <SyncLine sync={sync} report={report} onSync={runSync} />
+          <button className="side-item" aria-current={settings} onClick={() => { setSettings(true); setOpenId(null) }}>
+            <GearIcon /> <span className="side-label">{t('settings')}</span>
+          </button>
+        </div>
+      </aside>
+
+      <main className="pane-list">
+        {!signedIn && <ExpiredBanner />}
+        <header className="top">
+          <Wordmark />
+          <button className="icon-btn" aria-label={t('settings')} onClick={() => setSettings(true)}><GearIcon /></button>
+        </header>
+        <div className="mobile-only"><SyncLine sync={sync} report={report} onSync={runSync} /></div>
+        {upcoming.length > 0 && (
+          <section className="upcoming mobile-only" aria-label={t('upcoming')}>
+            <h2>{t('upcoming')}</h2>
+            <div className="strip">
+              {upcoming.map(({ m, e }, i) => (
+                <button key={m.id + i} className={`due due-${e.kind}`} onClick={() => openMail(m.id)}>
+                  <span className="due-when">{relDay(e)}</span>
+                  <span className="due-title">{dateTitle(e)}</span>
+                  <span className="due-time">{prettyWhen(e)}</span>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+        <div className="list-head">
+          <h2 className="list-title desk-only">{t(TABS.find((x) => x.id === tab)!.label)}</h2>
+          <input className="search" type="search" placeholder={t('search')} value={q} onChange={(e) => setQ(e.target.value)} />
+          <p className="tab-hint">{t(TABS.find((x) => x.id === tab)!.hint)}</p>
+          {sync.phase === 'fetching' && !!sync.total && (
+            <div className="progress" role="progressbar" aria-valuemin={0} aria-valuemax={sync.total} aria-valuenow={sync.done}>
+              <span style={{ width: `${Math.round(((sync.done || 0) / sync.total) * 100)}%` }} />
+            </div>
           )}
-          <div className="search">
-            <input type="search" placeholder="دوّر في الرسايل" value={q} onChange={(e) => setQ(e.target.value)} />
-          </div>
-          <p className="tab-hint">{TABS.find((t) => t.id === tab)!.hint}</p>
-          <ul className="list">
-            {visible.map((m) => <Row key={m.id} m={m} onOpen={() => setOpenId(m.id)} />)}
-          </ul>
-          {!visible.length && <Empty tab={tab} syncing={sync.phase === 'listing' || sync.phase === 'fetching'} />}
-          <nav className="tabs">
-            {TABS.map((t) => (
-              <button key={t.id} className={`tab tab-${t.id}`} aria-current={tab === t.id} onClick={() => { setTab(t.id); window.scrollTo({ top: 0 }) }}>
-                <span>{t.label}</span>
-                {counts[t.id] > 0 && <b className="count">{counts[t.id]}</b>}
-              </button>
-            ))}
-          </nav>
-        </>
-      )}
+        </div>
+        <ul className="list">
+          {visible.map((m) => <Row key={m.id} m={m} active={m.id === openId} onOpen={() => openMail(m.id)} />)}
+        </ul>
+        {!visible.length && <p className="empty">{busy || (sync.phase === 'ai' && !mails.length) ? t('firstSync') : tab === 'study' ? t('emptyStudy') : t('emptyOther')}</p>}
+      </main>
+
+      <section className="pane-read">
+        {open ? (
+          <MailView key={open.id} mail={open} onBack={() => setOpenId(null)} onUpdate={update} onRemind={(e) => setReminder({ mail: open, e })} reloadAll={reload} />
+        ) : settings ? (
+          <Settings onBack={() => { setSettings(false); reload() }}
+            onRunAi={async () => { setSettings(false); await aiPass(setSync, reload); setSync({ phase: 'done' }); reload() }}
+            onSignOut={async () => { await signOut(); await db.clearAll(); location.reload() }} />
+        ) : (
+          <div className="read-empty"><Wordmark /><p>{t('pickMail')}</p></div>
+        )}
+      </section>
+
+      <nav className="tabs">
+        {TABS.map((x) => (
+          <button key={x.id} className={`tab tab-${x.id}`} aria-current={tab === x.id} onClick={() => pickTab(x.id)}>
+            <span>{t(`short_${x.id}` as Key)}</span>
+            {counts[x.id] > 0 && <b className="count">{counts[x.id]}</b>}
+          </button>
+        ))}
+      </nav>
       {reminder && <ReminderSheet mail={reminder.mail} e={reminder.e} onClose={() => setReminder(null)} />}
     </div>
   )
 }
 
+function GearIcon() {
+  return <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden><path fill="currentColor" d="M12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7Zm7.4-2.5.1-1-.1-1 2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3h-4l-.4 2.9c-.6.3-1.2.6-1.7 1l-2.5-1-2 3.5L6.5 11l-.1 1 .1 1-2.1 1.6 2 3.5 2.5-1c.5.4 1.1.7 1.7 1L11 21h4l.4-2.9c.6-.3 1.2-.6 1.7-1l2.5 1 2-3.5-2.1-1.6Z" /></svg>
+}
+
 function Wordmark() {
-  return <h1 className="wordmark"><span className="mark">كرّاسة</span></h1>
+  return <h1 className="wordmark"><span className="mark">{t('appName')}</span></h1>
+}
+
+function ExpiredBanner() {
+  return <button className="banner" onClick={() => signIn(currentProvider() || 'google')}>{t('sessionExpired')}</button>
 }
 
 function Login({ error }: { error: string | null }) {
   return (
     <main className="login">
       <Wordmark />
-      <p className="login-lead">إيميل الجامعة، متقسم: اللي يخص دراستك فوق، والباقي على جنب.</p>
+      <p className="login-lead">{t('tagline')}</p>
       {error && <p className="err">{error}</p>}
       <div className="login-actions">
-        {GOOGLE_ID && <button className="btn primary" onClick={() => signIn('google')}>ادخل بحساب الجامعة (Google)</button>}
-        {MS_ID && <button className="btn" onClick={() => signIn('microsoft')}>ادخل بحساب Microsoft</button>}
-        {!GOOGLE_ID && !MS_ID && <p className="err">لسه محتاج تحط VITE_GOOGLE_CLIENT_ID في إعدادات Vercel. الخطوات في SETUP.md.</p>}
+        {GOOGLE_ID && <button className="btn primary" onClick={() => signIn('google')}>{t('signInGoogle')}</button>}
+        {MS_ID && <button className="btn" onClick={() => signIn('microsoft')}>{t('signInMicrosoft')}</button>}
+        {!GOOGLE_ID && !MS_ID && <p className="err">{t('missingClient')}</p>}
       </div>
-      <a className="link" href="/?demo">شوف شكله بمثال الأول</a>
-      <p className="fine">التطبيق بيقرا بس، مش بيبعت ولا بيمسح حاجة. الرسايل بتتخزن على موبايلك بس.</p>
+      <a className="link" href="/?demo">{t('seeDemo')}</a>
+      <p className="fine">{t('readOnlyNote')}</p>
     </main>
   )
 }
@@ -196,48 +254,46 @@ function Login({ error }: { error: string | null }) {
 function SyncLine({ sync, report, onSync }: { sync: SyncState; report: SyncReport | null; onSync: () => void }) {
   const busy = ['listing', 'fetching', 'ai'].includes(sync.phase)
   let text: string
-  if (sync.phase === 'listing') text = sync.message || 'بجيب الجديد'
-  else if (sync.phase === 'fetching') text = `بنزّل ${sync.done}/${sync.total}`
-  else if (sync.phase === 'ai') text = `بفرز بالذكاء الاصطناعي ${sync.done}/${sync.total}`
-  else if (sync.phase === 'error') text = sync.message || 'التحديث وقف'
+  if (sync.phase === 'listing') text = sync.message || t('syncListing')
+  else if (sync.phase === 'fetching') text = t('syncFetching', { done: sync.done || 0, total: sync.total || 0 })
+  else if (sync.phase === 'ai') text = t('syncAi', { done: sync.done || 0, total: sync.total || 0 })
+  else if (sync.phase === 'error') text = sync.message || t('syncStopped')
   else if (report) {
-    text = `كل رسايل آخر ${report.windowDays} يوم عندك (${report.inboxLocal}). آخر تحديث ${timeAgo(report.at)}`
-    if (report.spamFound) text += `. ولقيت ${report.spamFound} في السبام`
-  } else text = 'لسه ما اتحدّثش'
+    text = t('syncDone', { count: report.inboxLocal, days: report.windowDays, ago: timeAgo(report.at) })
+    if (report.spamFound) text += t('syncSpamFound', { n: report.spamFound })
+  } else text = t('syncNever')
   return (
     <div className={`syncline ${sync.phase === 'error' ? 'is-err' : ''}`}>
       <span className={`dot ${busy ? 'spin' : sync.phase === 'error' ? 'bad' : 'ok'}`} aria-hidden />
-      <span className="sync-text">{text}</span>
-      <button className="link" onClick={onSync} disabled={busy}>حدّث</button>
+      <span className="sync-text" aria-live="polite">{text}</span>
+      <button className="link" onClick={onSync} disabled={busy}>{t('refresh')}</button>
     </div>
   )
 }
 
-function Row({ m, onOpen }: { m: Mail; onOpen: () => void }) {
-  const next = m.dates.map((e) => ({ e, t: whenToDate(e).getTime() })).filter((x) => x.t > Date.now() - 3 * 3600e3).sort((a, b) => a.t - b.t)[0]
+function Row({ m, active, onOpen }: { m: Mail; active: boolean; onOpen: () => void }) {
+  const next = m.dates.map((e) => ({ e, ts: whenToDate(e).getTime() })).filter((x) => x.ts > Date.now() - 3 * 3600e3).sort((a, b) => a.ts - b.ts)[0]
   return (
     <li>
-      <button className={`row cat-${m.category} ${m.seen ? '' : 'unseen'}`} onClick={onOpen}>
-        <div className="row-head">
-          <span className="from">{m.fromName}</span>
-          <time>{shortDate(m.date)}</time>
-        </div>
-        <div className="subject" dir="auto"><span className="hl">{m.subject}</span></div>
-        <div className="snippet" dir="auto">{m.snippet}</div>
-        {(next || m.folder === 'spam') && (
-          <div className="chips">
-            {next && <span className={`chip due-${next.e.kind}`}>{KIND_AR[next.e.kind]}: {relDay(next.e)}</span>}
-            {m.folder === 'spam' && <span className="chip warn">كان في السبام</span>}
-          </div>
-        )}
+      <button className={`row cat-${m.category} ${m.seen ? '' : 'unseen'}`} aria-current={active || undefined} onClick={onOpen}>
+        <span className="avatar" aria-hidden>{initials(m.fromName)}</span>
+        <span className="row-body">
+          <span className="row-head">
+            <span className="from" dir="auto">{m.fromName}</span>
+            <time>{shortDate(m.date)}</time>
+          </span>
+          <span className="subject" dir="auto"><span className="hl">{m.subject}</span></span>
+          <span className="snippet" dir="auto">{m.snippet}</span>
+          {(next || m.folder === 'spam') && (
+            <span className="chips">
+              {next && <span className={`chip due-${next.e.kind}`}>{kindLabel(next.e.kind)}: {relDay(next.e)}</span>}
+              {m.folder === 'spam' && <span className="chip warn">{t('wasSpam')}</span>}
+            </span>
+          )}
+        </span>
       </button>
     </li>
   )
-}
-
-function Empty({ tab, syncing }: { tab: Tab; syncing: boolean }) {
-  if (syncing) return <p className="empty">بجيب رسايلك. أول مرة بتاخد دقيقة.</p>
-  return <p className="empty">{tab === 'study' ? 'مفيش حاجة للدراسة هنا دلوقتي. استمتع.' : 'مفيش رسايل هنا.'}</p>
 }
 
 function MailView({ mail, onBack, onUpdate, onRemind, reloadAll }: {
@@ -248,55 +304,60 @@ function MailView({ mail, onBack, onUpdate, onRemind, reloadAll }: {
   const [err, setErr] = useState<string | null>(null)
   const [always, setAlways] = useState(false)
 
-  useEffect(() => { window.scrollTo({ top: 0 }) }, [mail.id])
+  useEffect(() => { if (matchMedia('(max-width: 959px)').matches) window.scrollTo({ top: 0 }) }, [])
   useEffect(() => {
     if (!mail.seen) onUpdate({ ...mail, seen: true })
-    if (mail.body !== undefined) return
+    if (mail.body !== undefined || DEMO) return
     setLoading(true)
     provider().body(mail.id).then((body) => {
       const dates = mail.dates.length || aiOn() ? mail.dates : guessDates(`${mail.subject}\n${body}`, mail.date)
       onUpdate({ ...mail, seen: true, body, dates })
-    }).catch((e) => setErr(e instanceof NeedsSignIn ? 'محتاج تدخل تاني عشان أجيب الرسالة كاملة.' : String(e).slice(0, 160)))
+    }).catch((e) => setErr(e instanceof NeedsSignIn ? t('needSignInBody') : String(e).slice(0, 160)))
       .finally(() => setLoading(false))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mail.id])
+  }, [])
 
   const doSummarize = async () => {
-    if (!aiOn()) { setErr('حط مفتاح Gemini من الإعدادات الأول (مجاني).'); return }
+    if (!aiOn()) { setErr(t('needKey')); return }
     setSumming(true); setErr(null)
     try {
       const r = await summarize(mail, mail.body || mail.snippet)
       await onUpdate({ ...mail, summary: r.summary, action: r.action, dates: r.dates?.length ? r.dates : mail.dates })
-    } catch (e) { setErr(String(e).includes('RATE') ? 'وصلت لحد Gemini المجاني للدقيقة. استنى دقيقة وجرب تاني.' : String(e).slice(0, 200)) }
+    } catch (e) { setErr(String(e).includes('RATE') ? t('rateLimited') : String(e).slice(0, 200)) }
     setSumming(false)
   }
 
   const setCat = async (c: Category) => {
-    await onUpdate({ ...mail, category: c, catSource: 'user', catReason: 'إنت اللي حطيتها هنا' })
+    await onUpdate({ ...mail, category: c, catSource: 'user', catReason: 'r_user' })
     if (always) await applySender(mail, c, reloadAll)
   }
 
   return (
     <article className="mail">
       <div className="mail-bar">
-        <button className="link back" onClick={onBack}>رجوع</button>
-        {mail.webLink && <a className="link" href={mail.webLink} target="_blank" rel="noreferrer">{mail.provider === 'microsoft' ? 'افتح في Outlook' : 'افتح في Gmail'}</a>}
+        <button className="link back" onClick={onBack}><span className="flip" aria-hidden>←</span> {t('back')}</button>
+        {mail.webLink && <a className="link" href={mail.webLink} target="_blank" rel="noreferrer">{mail.provider === 'microsoft' ? t('openOutlook') : t('openGmail')}</a>}
       </div>
       <h2 className={`mail-subject cat-${mail.category}`} dir="auto"><span className="hl">{mail.subject}</span></h2>
-      <p className="mail-from"><b>{mail.fromName}</b> <span dir="ltr">{mail.fromEmail}</span></p>
-      <p className="mail-date">{new Date(mail.date).toLocaleString('ar-EG', { weekday: 'long', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' })}</p>
-      {mail.folder === 'spam' && <p className="chip warn">الرسالة دي كانت في السبام. أنا جبتهالك عشان ما تفوتكش.</p>}
+      <div className="mail-meta">
+        <span className="avatar big" aria-hidden>{initials(mail.fromName)}</span>
+        <div>
+          <p className="mail-from"><b dir="auto">{mail.fromName}</b> <span dir="ltr">{mail.fromEmail}</span></p>
+          <p className="mail-date">{new Date(mail.date).toLocaleString(locale(), { weekday: 'long', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' })}</p>
+        </div>
+      </div>
+      {mail.folder === 'spam' && <p className="note warn">{t('wasSpamLong')}</p>}
 
       <section className="sum">
         {mail.summary ? (
           <>
-            <h3>الخلاصة</h3>
+            <h3>{t('summary')}</h3>
             <ul>{mail.summary.map((s, i) => <li key={i} dir="auto">{s}</li>)}</ul>
-            {mail.action && <p className="action" dir="auto">المطلوب منك: {mail.action}</p>}
+            {mail.action && <p className="action" dir="auto">{t('yourAction')} {mail.action}</p>}
           </>
         ) : (
           <button className="btn primary wide" onClick={doSummarize} disabled={summing || loading}>
-            {summing ? 'بلخّص...' : 'لخّصلي'}
+            <SparkIcon /> {summing ? t('summarizing') : t('summarize')}
           </button>
         )}
         {err && <p className="err">{err}</p>}
@@ -304,39 +365,46 @@ function MailView({ mail, onBack, onUpdate, onRemind, reloadAll }: {
 
       {mail.dates.length > 0 && (
         <section className="dates">
-          <h3>مواعيد في الرسالة</h3>
+          <h3>{t('datesInMail')}</h3>
           {mail.dates.map((e, i) => (
             <div key={i} className={`date-row due-${e.kind}`}>
               <div>
-                <div className="date-title">{e.title || KIND_AR[e.kind]}</div>
-                <div className="date-when">{prettyWhen(e)}{e.guessed && ' (متخمّن، اتأكد منه)'}</div>
+                <div className="date-title" dir="auto">{dateTitle(e)}</div>
+                <div className="date-when">{prettyWhen(e)}{e.guessed && ' ' + t('guessed')}</div>
               </div>
-              <button className="btn small" onClick={() => onRemind(e)}>حط تذكير</button>
+              <button className="btn small" onClick={() => onRemind(e)}><BellIcon /> {t('remind')}</button>
             </div>
           ))}
         </section>
       )}
       <button className="link add-date" onClick={() => onRemind({ title: mail.subject.slice(0, 60), kind: 'task', when: new Date(Date.now() + 864e5).toISOString().slice(0, 10), allDay: true })}>
-        + تذكير بميعاد تاني
+        {t('addOtherDate')}
       </button>
 
-      <div className="body" dir="auto">{loading ? 'بحمّل الرسالة...' : mail.body || mail.snippet}</div>
+      <div className="body" dir="auto">{loading ? t('loadingMail') : mail.body || mail.snippet}</div>
 
       <section className="sort">
-        <h3>مكانها الصح فين؟</h3>
-        <p className="why">{mail.catReason}</p>
-        <div className="seg" role="radiogroup">
+        <h3>{t('whereBelongs')}</h3>
+        <p className="why" dir="auto">{reasonText(mail.catReason)}</p>
+        <div className="seg" role="radiogroup" aria-label={t('whereBelongs')}>
           {(['study', 'cs', 'other'] as Category[]).map((c) => (
-            <button key={c} role="radio" aria-checked={mail.category === c} className={`seg-${c}`} onClick={() => setCat(c)}>{CAT_AR[c]}</button>
+            <button key={c} role="radio" aria-checked={mail.category === c} className={`seg-${c}`} onClick={() => setCat(c)}>{catLabel(c)}</button>
           ))}
         </div>
         <label className="check">
           <input type="checkbox" checked={always} onChange={(e) => setAlways(e.target.checked)} />
-          كل رسايل {mail.fromName} تروح هنا على طول
+          <span dir="auto">{t('alwaysSender', { name: mail.fromName })}</span>
         </label>
       </section>
     </article>
   )
+}
+
+function SparkIcon() {
+  return <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden><path fill="currentColor" d="M12 2l1.8 5.4L19 9l-5.2 1.6L12 16l-1.8-5.4L5 9l5.2-1.6L12 2Zm6 11 .9 2.6 2.6.9-2.6.9L18 20l-.9-2.6-2.6-.9 2.6-.9L18 13ZM6 14l.7 2 2 .7-2 .7L6 19.5l-.7-2-2-.7 2-.7L6 14Z" /></svg>
+}
+function BellIcon() {
+  return <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden><path fill="currentColor" d="M12 22a2.5 2.5 0 0 0 2.4-2h-4.8a2.5 2.5 0 0 0 2.4 2Zm7-6V11a7 7 0 0 0-5.5-6.8V3a1.5 1.5 0 0 0-3 0v1.2A7 7 0 0 0 5 11v5l-2 2v1h18v-1l-2-2Z" /></svg>
 }
 
 async function applySender(mail: Mail, c: Category, reloadAll: () => Promise<void>) {
