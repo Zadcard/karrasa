@@ -6,7 +6,7 @@ import { graph } from './providers/graph'
 import type { Provider } from './providers/types'
 import { ruleClassify, isKeywordReason } from './classify'
 import { t } from './i18n'
-import { aiOn, classifyBatch } from './ai'
+import { aiErrorText, aiOn, classifyBatch } from './ai'
 import { guessDates } from './dates'
 import { withTimetable } from './timetable'
 
@@ -75,13 +75,14 @@ export async function syncAll(onState: (s: SyncState) => void, onChunk?: () => v
 /** Ask Gemini to classify everything it hasn't seen yet. Free tier is rate limited, so go in small batches with a pause. */
 export async function aiPass(onState: (s: SyncState) => void, onChunk?: () => void) {
   const todo = (await db.allMails()).filter((m) => !m.aiTried && m.catSource !== 'user' && m.catSource !== 'sender')
+  let retries = 0
   for (let i = 0; i < todo.length; i += 20) {
     onState({ phase: 'ai', done: i, total: todo.length })
     const batch = todo.slice(i, i + 20)
     let res
     try { res = await classifyBatch(batch) } catch (e) {
-      if (String(e).includes('RATE')) { await new Promise((r) => setTimeout(r, 30000)); i -= 20; continue }
-      onState({ phase: 'error', message: t('errAi', { e: String(e).slice(0, 160) }) }); return
+      if (/RATE|BUSY/.test(String(e)) && retries++ < 6) { await new Promise((r) => setTimeout(r, 30000)); i -= 20; continue }
+      onState({ phase: 'error', message: t('errAi', { e: aiErrorText(e) }) }); return
     }
     const byId = new Map(res.map((r) => [r.id, r]))
     for (const m of batch) {

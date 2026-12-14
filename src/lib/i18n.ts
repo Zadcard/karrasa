@@ -42,6 +42,9 @@ const en = {
   setYou: 'You put it here',
   needKey: 'Add your free Gemini key in Settings first.',
   rateLimited: 'Gemini\'s free per-minute limit was hit. Wait a minute and try again.',
+  aiBusy: 'Gemini is busy right now (Google\'s side). Karrasa tried a few times and a backup model. Try again in a minute.',
+  aiBadKey: 'Gemini didn\'t accept this key. Copy it again from AI Studio.',
+  aiNoFree: 'Google turned off the free tier for this key\'s project. Create a new key while signed in to your personal Gmail.',
   needSignInBody: 'Sign in again to load the full message.',
 
   remTitle: 'Add a phone reminder', remName: 'Title', remDay: 'Day', remTime: 'Time (optional)', remAlert: 'Alert me',
@@ -126,6 +129,9 @@ const ar: Dict = {
   setYou: 'إنت اللي حطيتها هنا',
   needKey: 'حط مفتاح Gemini المجاني من الإعدادات الأول.',
   rateLimited: 'وصلت لحد Gemini المجاني في الدقيقة. استنى دقيقة وجرب تاني.',
+  aiBusy: 'Gemini عليه ضغط دلوقتي (من عند جوجل). كرّاسة جربت كذا مرة وجربت موديل احتياطي. جرب تاني كمان دقيقة.',
+  aiBadKey: 'Gemini مقبلش المفتاح ده. انسخه تاني من AI Studio.',
+  aiNoFree: 'جوجل قافلة الـ free tier على مشروع المفتاح ده. اعمل مفتاح جديد وإنت داخل بالـ Gmail الشخصي.',
   needSignInBody: 'محتاج تدخل تاني عشان أجيب الرسالة كاملة.',
 
   remTitle: 'حط تذكير على الموبايل', remName: 'العنوان', remDay: 'اليوم', remTime: 'الساعة (اختياري)', remAlert: 'نبّهني',
