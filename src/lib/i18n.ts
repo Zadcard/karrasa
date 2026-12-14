@@ -59,6 +59,14 @@ const en = {
   fixedSenders: 'Senders with a fixed place', fixedHelp: 'Open a message and tick “Always put mail from … here” to add one.',
   remove: 'Remove', signOut: 'Sign out and clear this device',
 
+  r_ai: 'Sorted by AI',
+  ttTitle: 'My timetable', ttHelp: 'Add your weekly classes. When a TA writes “quiz in the next lecture”, Karrasa uses this to set the real date and time.',
+  ttCourse: 'Course', ttType: 'Type', ttDay: 'Day', ttFrom: 'From', ttTo: 'To', ttAdd: '+ Add a class',
+  ttLecture: 'Lecture', ttSection: 'Section', ttLab: 'Lab',
+  fromTimetable: '(from your timetable)',
+  ttHint: 'This email talks about the next class. Add your timetable to get the exact date and time.',
+  ttNoMatch: 'This email talks about the next class, but it doesn’t match a course in your timetable.',
+  ttOpen: 'Open timetable',
   r_keyword: 'Mentions coursework or a deadline', r_cs: 'Looks CS-related', r_uni: 'From someone at your university',
   r_event: 'Looks like an event or general announcement', r_none: 'Doesn\'t look relevant to you', r_sender: 'You chose this sender', r_user: 'You put it here',
 
@@ -129,6 +137,14 @@ const ar: Dict = {
   fixedSenders: 'راسلين ليهم مكان ثابت', fixedHelp: 'افتح رسالة وعلّم "كل رسايل … تروح هنا" عشان تضيف واحد.',
   remove: 'شيل', signOut: 'اخرج وامسح البيانات من الجهاز',
 
+  r_ai: 'اتفرزت بالذكاء الاصطناعي',
+  ttTitle: 'جدولي', ttHelp: 'ضيف محاضراتك وسكاشنك في الأسبوع. لما معيد يكتب "كويز في المحاضرة الجاية"، كرّاسة هتعرف الميعاد والساعة بالظبط.',
+  ttCourse: 'المادة', ttType: 'النوع', ttDay: 'اليوم', ttFrom: 'من', ttTo: 'لحد', ttAdd: '+ ضيف حصة',
+  ttLecture: 'محاضرة', ttSection: 'سكشن', ttLab: 'لاب',
+  fromTimetable: '(من جدولك)',
+  ttHint: 'الإيميل ده بيتكلم عن الحصة الجاية. ضيف جدولك عشان تعرف الميعاد بالظبط.',
+  ttNoMatch: 'الإيميل ده بيتكلم عن الحصة الجاية، بس مش لاقي المادة دي في جدولك.',
+  ttOpen: 'افتح الجدول',
   r_keyword: 'فيه كلام عن مذاكرة أو تسليم', r_cs: 'شكله ليه علاقة بالـ CS', r_uni: 'من حد في الجامعة',
   r_event: 'شكله إيفنت أو إعلان عام', r_none: 'مش باين إنه يخصك', r_sender: 'إنت حددت الراسل ده', r_user: 'إنت اللي حطيتها هنا',
 
@@ -182,4 +198,9 @@ export function usePrefs() {
 }
 
 /** Stored reasons are keys like "r_keyword"; AI reasons are free text. */
-export const reasonText = (r?: string) => (r && r.startsWith('r_') && r in en ? t(r as Key) : r || '')
+export const reasonText = (r?: string) => {
+  if (r && r.startsWith('r_') && r in en) return t(r as Key)
+  // AI reasons written while the app was in Arabic: don't mix languages, show a neutral line instead
+  if (r && lang === 'en' && /[\u0600-\u06FF]/.test(r)) return t('r_ai')
+  return r || ''
+}

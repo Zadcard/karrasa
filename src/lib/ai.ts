@@ -1,6 +1,7 @@
 import type { Category, Extracted, Mail } from '../types'
 import { ymd } from './dates'
 import { getLang } from './i18n'
+import { timetableForPrompt } from './timetable'
 
 const LANG_NAME = () => (getLang() === 'ar' ? 'Egyptian Arabic (عامية مصرية)' : 'clear, simple English')
 
@@ -9,7 +10,7 @@ export const aiModel = () => localStorage.getItem('gemini_model') || 'gemini-fla
 export const aiOn = () => !!aiKey()
 
 const ABOUT = () => `The reader is ${localStorage.getItem('about') || 'a Computer Science undergraduate at an Egyptian university'}.
-Today is ${ymd(new Date())} (${new Date().toLocaleDateString('en-US', { weekday: 'long' })}), timezone Africa/Cairo.`
+Today is ${ymd(new Date())} (${new Date().toLocaleDateString('en-US', { weekday: 'long' })}), timezone Africa/Cairo.${timetableForPrompt()}`
 
 const DATE_RULES = () => `"dates": every concrete upcoming date the student should act on (quiz, exam, deadline, task, lecture change, event).
 Each item: {"title": short title in ${LANG_NAME()} naming the course if known e.g. "Data Structures quiz", "kind": one of quiz|exam|deadline|task|lecture|event|other,

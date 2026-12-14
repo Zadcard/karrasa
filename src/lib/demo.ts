@@ -1,6 +1,7 @@
 import type { Mail } from '../types'
 import { ymd } from './dates'
 import { getLang } from './i18n'
+import { withTimetable } from './timetable'
 
 const day = (n: number, h = 10) => { const d = new Date(); d.setDate(d.getDate() + n); d.setHours(h, 0, 0, 0); return d }
 const at = (n: number, h: number) => `${ymd(day(n))}T${String(h).padStart(2, '0')}:00`
@@ -10,7 +11,7 @@ export function demoMails(): Mail[] {
   const ar = getLang() === 'ar'
   const L = (en: string, a: string) => (ar ? a : en)
   const base = { provider: 'google' as const, folder: 'inbox' as const, catSource: 'ai' as const, seen: false }
-  return [
+  const list: Mail[] = [
     { ...base, id: 'd1', fromName: 'Eng. Mariam Adel', fromEmail: 'mariam.adel@cis.uni.edu.eg', subject: 'Data Structures: Quiz 2 next Tuesday',
       snippet: 'Dear students, Quiz 2 will be held next Tuesday at 10am in Hall 3. It covers trees and heaps (lectures 5 to 7).', date: +day(0, 9),
       category: 'study', catReason: L('A TA announcing a quiz date', 'معيدة بتبلغ بميعاد كويز'), dates: [{ title: L('Data Structures quiz', 'كويز Data Structures'), kind: 'quiz', when: at(2, 10), allDay: false }],
@@ -33,5 +34,8 @@ export function demoMails(): Mail[] {
       snippet: 'The Faculty of Commerce invites all students to a seminar on accounting.', date: +day(-4, 10), category: 'other', catReason: L('A seminar for another faculty', 'ندوة لكلية تانية'), dates: [], seen: true },
     { ...base, id: 'd8', folder: 'spam', fromName: 'Dr. Ahmed Fathy', fromEmail: 'a.fathy@cis.uni.edu.eg', subject: 'Midterm grades are out',
       snippet: 'You can find the midterm grades on the portal. Objections until Sunday.', date: +day(-2, 20), category: 'study', catReason: L('Midterm grades', 'درجات الميدترم'), dates: [] },
+    { ...base, id: 'd9', fromName: 'Eng. Nour Hassan', fromEmail: 'nour.hassan@cis.uni.edu.eg', subject: 'CS315x: Quiz in the next lecture',
+      snippet: 'Dear students, there will be a short quiz on chapters 3 and 4 in the next lecture. Please be on time.', date: +day(0, 8), category: 'study', catReason: L('A quiz in one of your courses', 'كويز في مادة من موادك'), dates: [] },
   ]
+  return list.map((m) => ({ ...m, dates: withTimetable(`${m.subject}\n${m.snippet}`, m.date, m.dates) }))
 }
