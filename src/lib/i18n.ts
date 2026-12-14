@@ -49,6 +49,16 @@ const en = {
 
   remTitle: 'Add a phone reminder', remName: 'Title', remDay: 'Day', remTime: 'Time (optional)', remAlert: 'Alert me',
   alert1: '1 day and 1 hour before', alert2: '2 days and 1 day before', alert3: '1 hour before', alert4: 'At the time',
+  addApple: 'Add to Apple Calendar',
+  remindersTitle: 'Reminders', calendarApp: 'Remind me adds to', calApple: 'Apple Calendar', calGoogle: 'Google Calendar', defaultAlert: 'Alert me',
+  edit: 'Edit', save: 'Save', addedCal: 'Opening Calendar…',
+  macChromeTip: 'Chrome saves the event as a file. Click it in Downloads to add it to Calendar. To skip this next time, right-click it there and choose “Always open files of this type”. Safari opens Calendar directly.',
+  gotIt: 'Got it',
+  myGroup: 'My group', myGroupPh: 'e.g. 3, or 3, 3B for lecture and section groups', myGroupHelp: 'Karrasa marks emails meant for another group.',
+  groupMine: 'Your group', groupOther: 'Group {g}, not yours', groupOtherShort: 'Not your group',
+  clashWith: 'Clashes with your {course} {kind}, {from}–{to}',
+  suggestCourse: 'Likely at {time}, your {course} {kind} that day', suggestAfter: 'Maybe {time}, right after your {course} {kind}',
+  useTime: 'Use {time}',
   addPhone: 'Add to phone calendar', addGoogle: 'Add to Google Calendar', addOther: 'Add to another calendar (.ics)', cancel: 'Cancel',
   reminder: 'Reminder',
 
@@ -136,6 +146,16 @@ const ar: Dict = {
 
   remTitle: 'حط تذكير على الموبايل', remName: 'العنوان', remDay: 'اليوم', remTime: 'الساعة (اختياري)', remAlert: 'نبّهني',
   alert1: 'قبلها بيوم وقبلها بساعة', alert2: 'قبلها بيومين وبيوم', alert3: 'قبلها بساعة بس', alert4: 'ساعتها',
+  addApple: 'ضيفه لـ Apple Calendar',
+  remindersTitle: 'التذكيرات', calendarApp: 'حط تذكير بيضيف على', calApple: 'Apple Calendar', calGoogle: 'Google Calendar', defaultAlert: 'نبّهني',
+  edit: 'عدّل', save: 'احفظ', addedCal: 'بفتح الكالندر…',
+  macChromeTip: 'Chrome بيحفظ الميعاد كفايل. دوس عليه في الـ Downloads عشان يتضاف للكالندر. وعشان ميسألكش تاني، كليك يمين عليه واختار “Always open files of this type”. Safari بيفتح الكالندر على طول.',
+  gotIt: 'تمام',
+  myGroup: 'جروبي', myGroupPh: 'مثلًا 3، أو 3, 3B لو جروب المحاضرة غير السكشن', myGroupHelp: 'كرّاسة هتعلّم الإيميلات اللي لجروب تاني.',
+  groupMine: 'جروبك', groupOther: 'جروب {g}، مش جروبك', groupOtherShort: 'مش جروبك',
+  clashWith: 'بيتعارض مع {kind} {course}، {from}–{to}',
+  suggestCourse: 'غالبًا الساعة {time}، ميعاد {kind} {course} في اليوم ده', suggestAfter: 'ممكن الساعة {time}، بعد {kind} {course} على طول',
+  useTime: 'خليها {time}',
   addPhone: 'ضيفه لتقويم الموبايل', addGoogle: 'ضيفه لـ Google Calendar', addOther: 'ضيفه لتقويم تاني (.ics)', cancel: 'إلغاء',
   reminder: 'تذكير',
 

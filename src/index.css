@@ -332,4 +332,25 @@ input:not([type='checkbox']), select, textarea { width: 100%; padding: 11px 12px
 .tt-found { border: 2px solid var(--lilac); border-radius: 14px; padding: 14px; display: grid; gap: 10px; }
 .tt-found p { margin: 0; }
 .tt-found ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: 320px; overflow-y: auto; }
-.tt-found li { display: grid; grid-template-columns: 2fr 1fr 1.3fr 1.3fr; gap: 8px; font-size: var(--fs-0); padding: 6px 0; border-bottom: 1px solid var(--line); }
+.tt-found li { display: grid; grid-template-columns: 2fr 1fr 1.3fr 1.3fr 0.6fr; gap: 8px; font-size: var(--fs-0); padding: 6px 0; border-bottom: 1px solid var(--line); }
+
+/* ---------- groups, clashes, suggestions ---------- */
+.chip.group-mine { background: var(--cs-hl); }
+.chip.group-other { background: var(--hover); color: var(--muted); }
+.chip.big { font-size: var(--fs-0); padding: 4px 12px; justify-self: start; margin-bottom: 4px; display: inline-block; }
+.not-mine { opacity: 0.62; }
+.up-tag { font-size: 0.7rem; font-weight: 600; color: var(--muted); background: var(--hover); border-radius: 999px; padding: 1px 8px; justify-self: start; }
+.date-row { align-items: flex-start; flex-wrap: wrap; }
+.date-row > .date-main { flex: 1 1 240px; }
+.date-main { display: grid; gap: 4px; min-width: 0; }
+.date-actions { display: flex; gap: 12px; align-items: center; flex: none; }
+.date-warn { font-size: var(--fs-0); color: var(--warn-fg); background: var(--warn-bg); border-radius: 8px; padding: 3px 8px; justify-self: start; }
+.date-sug { font-size: var(--fs-0); color: var(--ink-2); display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.date-sug .link { font-weight: 600; }
+.date-edit { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 4px; }
+.date-edit input { width: auto !important; padding: 7px 10px !important; }
+.toast { position: fixed; z-index: 30; inset-inline: 16px; bottom: calc(96px + env(safe-area-inset-bottom)); max-width: 440px; margin-inline: auto;
+  background: var(--card); color: var(--ink); border-radius: 16px; box-shadow: 0 12px 40px rgba(10, 20, 50, 0.25); padding: 14px 16px; display: grid; gap: 10px; font-size: var(--fs-1); }
+.toast p { margin: 0; line-height: 1.5; }
+.toast .btn { justify-self: end; }
+@media (min-width: 720px) { .toast { bottom: 24px; inset-inline-end: 24px; inset-inline-start: auto; } }

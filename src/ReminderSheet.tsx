@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { Extracted, Mail } from './types'
-import { icsUrl, googleCalUrl } from './lib/reminders'
+import { alertPref, calPref, icsUrl, googleCalUrl } from './lib/reminders'
 import { t, type Key } from './lib/i18n'
 import { dateTitle } from './lib/dates'
 
@@ -10,13 +10,13 @@ const ALERTS: { v: string; label: Key }[] = [
   { v: '60', label: 'alert3' },
   { v: '0', label: 'alert4' },
 ]
-const isAndroid = /android/i.test(navigator.userAgent)
 
 export function ReminderSheet({ mail, e, onClose }: { mail: Mail; e: Extracted; onClose: () => void }) {
   const [title, setTitle] = useState(dateTitle(e))
   const [date, setDate] = useState(e.when.slice(0, 10))
   const [time, setTime] = useState(e.allDay ? '' : e.when.slice(11, 16))
-  const [alerts, setAlerts] = useState(ALERTS[0].v)
+  const [alerts, setAlerts] = useState(alertPref())
+  const google = calPref() === 'google'
 
   useEffect(() => {
     const k = (ev: KeyboardEvent) => { if (ev.key === 'Escape') onClose() }
@@ -31,8 +31,8 @@ export function ReminderSheet({ mail, e, onClose }: { mail: Mail; e: Extracted; 
     notes: `${mail.subject}\n${mail.fromName}\n${mail.webLink || ''}`,
   })
 
-  const ics = <a className={`btn wide ${isAndroid ? '' : 'primary'}`} href={icsUrl(input())} onClick={onClose}>{isAndroid ? t('addOther') : t('addPhone')}</a>
-  const gcal = <a className={`btn wide ${isAndroid ? 'primary' : ''}`} href={googleCalUrl(input())} target="_blank" rel="noreferrer" onClick={onClose}>{t('addGoogle')}</a>
+  const ics = <a className={`btn wide ${google ? '' : 'primary'}`} href={icsUrl(input())} onClick={onClose}>{t('addApple')}</a>
+  const gcal = <a className={`btn wide ${google ? 'primary' : ''}`} href={googleCalUrl(input())} target="_blank" rel="noreferrer" onClick={onClose}>{t('addGoogle')}</a>
 
   return (
     <div className="sheet-wrap" onClick={onClose}>
@@ -49,7 +49,7 @@ export function ReminderSheet({ mail, e, onClose }: { mail: Mail; e: Extracted; 
           </select>
         </label>
         <div className="sheet-actions">
-          {isAndroid ? <>{gcal}{ics}</> : <>{ics}{gcal}</>}
+          {google ? <>{gcal}{ics}</> : <>{ics}{gcal}</>}
           <button className="link" onClick={onClose}>{t('cancel')}</button>
         </div>
       </div>

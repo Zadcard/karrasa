@@ -9,8 +9,10 @@ export interface Extracted {
   when: string
   allDay: boolean
   guessed?: boolean
-  /** worked out from the user's weekly timetable ("quiz in the next lecture") */
-  src?: 'timetable'
+  /** worked out from the user's weekly timetable ("quiz in the next lecture"), or set by hand */
+  src?: 'timetable' | 'user'
+  /** the group this date is for, when the email says */
+  group?: string | null
 }
 
 export interface Mail {
@@ -49,4 +51,5 @@ export interface ClassSlot {
   day: number
   start: string
   end: string
+  group?: string
 }

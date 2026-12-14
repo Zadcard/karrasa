@@ -83,3 +83,65 @@ export function timetableForPrompt() {
   return `\nThe student's weekly timetable: ${slots.map((s) => `${s.course} ${s.kind} on ${day(s.day)} ${s.start}-${s.end}`).join('; ')}.
 When an email mentions the next lecture, section or lab of a course, use the next matching timetable slot after the email was sent, with its start time.`
 }
+
+// ---------- groups ----------
+export const myGroups = () => (localStorage.getItem('my_groups') || '').split(/[,،\s]+/).map((g) => g.trim()).filter(Boolean)
+export const setMyGroups = (v: string) => localStorage.setItem('my_groups', v)
+
+const normG = (g: string) => g.toUpperCase().replace(/^(G|GROUP|GRP)\s*/i, '').replace(/\s+/g, '')
+/** "1" matches "1A" (a lecture group holds its sections); "1A" doesn't match "1B". */
+export function sameGroup(a: string, b: string) {
+  const x = normG(a), y = normG(b)
+  if (x === y) return true
+  const nx = x.match(/^\d+/)?.[0], ny = y.match(/^\d+/)?.[0]
+  return !!nx && nx === ny && (x === nx || y === ny)
+}
+
+/** Groups an email talks about: "Group 3", "G2", "Grp 1B", "جروب 3", "مجموعة 2". */
+export function groupsIn(text: string): string[] {
+  const out = new Set<string>()
+  for (const m of text.matchAll(/\b(?:group|grp)s?\s*(?:no\.?|#|:)?\s*(\d{1,2}[A-Za-z]?)\b|\bG(\d{1,2}[A-Za-z]?)\b|(?:جروب|مجموعة|مجموعه)\s*(\d{1,2})/gi))
+    out.add((m[1] || m[2] || m[3]).toUpperCase())
+  return [...out]
+}
+
+/** 'mine' / 'other' when the email names groups and the user set theirs, else null. */
+export function groupFit(text: string, explicit?: string | null): { fit: 'mine' | 'other'; groups: string[] } | null {
+  const mine = myGroups()
+  const groups = explicit ? [explicit] : groupsIn(text)
+  if (!mine.length || !groups.length) return null
+  return { fit: groups.some((g) => mine.some((m) => sameGroup(g, m))) ? 'mine' : 'other', groups }
+}
+
+// ---------- clashes and suggested times ----------
+const mins = (hhmm: string) => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + (m || 0) }
+const toHHMM = (n: number) => `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`
+
+/** Classes of yours that overlap a timed date (taken as one hour long). */
+export function clashes(e: Extracted, text = '', slots = getSlots()): ClassSlot[] {
+  if (e.allDay || e.when.length < 16 || e.src === 'timetable') return []
+  // a quiz held in this course's own lecture isn't a clash
+  const same = text ? coursesIn(text, slots) : []
+  const d = new Date(e.when)
+  const start = mins(e.when.slice(11, 16)), end = start + 60
+  return slots.filter((s) => s.day === d.getDay() && mins(s.start) < end && start < mins(s.end) && !same.includes(s.course.trim()))
+}
+
+export interface Suggestion { time: string; reason: 'course' | 'after'; slot: ClassSlot }
+
+/** A likely time: this course's own class that day, or right after the class it clashes with. */
+export function suggestTime(e: Extracted, text: string, slots = getSlots()): Suggestion | null {
+  const day = new Date(e.when.slice(0, 10) + 'T12:00').getDay()
+  const courses = coursesIn(text, slots)
+  const own = slots.filter((s) => s.day === day && courses.includes(s.course.trim()) && (!myGroups().length || !s.group || myGroups().some((g) => sameGroup(g, s.group!))))
+    .sort((a, b) => mins(a.start) - mins(b.start))
+  const hit = clashes(e, text, slots)
+  if (e.allDay && own.length) return { time: own[0].start, reason: 'course', slot: own[0] }
+  if (hit.length) {
+    const ownFree = own.find((s) => !hit.includes(s))
+    if (ownFree) return { time: ownFree.start, reason: 'course', slot: ownFree }
+    const last = hit.sort((a, b) => mins(b.end) - mins(a.end))[0]
+    return { time: toHHMM(mins(last.end)), reason: 'after', slot: last }
+  }
+  return null
+}
