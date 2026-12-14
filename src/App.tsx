@@ -6,7 +6,7 @@ import { provider, syncAll, aiPass, senderMap, uniDomain, migrateLabels, retimeA
 import { getSlots, mentionsNextClass, withTimetable } from './lib/timetable'
 import { aiOn, summarize } from './lib/ai'
 import { ruleClassify } from './lib/classify'
-import { dateTitle, guessDates, kindLabel, prettyWhen, relDay, whenToDate } from './lib/dates'
+import { dateTitle, dateTitleFor, guessDates, kindLabel, prettyWhen, relDay, whenToDate } from './lib/dates'
 import { locale, reasonText, t, usePrefs, type Key } from './lib/i18n'
 import { Settings } from './Settings'
 import { ReminderSheet } from './ReminderSheet'
@@ -147,7 +147,7 @@ export default function App() {
                 <li key={m.id + i}>
                   <button className={`up-row due-${e.kind}`} onClick={() => openMail(m.id)}>
                     <span className="up-when">{relDay(e)}</span>
-                    <span className="up-title">{dateTitle(e)}</span>
+                    <span className="up-title" dir="auto">{dateTitleFor(e, m.subject)}</span>
                   </button>
                 </li>
               ))}
@@ -176,7 +176,7 @@ export default function App() {
               {upcoming.map(({ m, e }, i) => (
                 <button key={m.id + i} className={`due due-${e.kind}`} onClick={() => openMail(m.id)}>
                   <span className="due-when">{relDay(e)}</span>
-                  <span className="due-title">{dateTitle(e)}</span>
+                  <span className="due-title" dir="auto">{dateTitleFor(e, m.subject)}</span>
                   <span className="due-time">{prettyWhen(e)}</span>
                 </button>
               ))}
