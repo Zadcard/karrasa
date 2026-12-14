@@ -1,0 +1,34 @@
+import type { Mail } from '../types'
+import { ymd } from './dates'
+
+const day = (n: number, h = 10) => { const d = new Date(); d.setDate(d.getDate() + n); d.setHours(h, 0, 0, 0); return d }
+const at = (n: number, h: number) => `${ymd(day(n))}T${String(h).padStart(2, '0')}:00`
+
+/** Sample inbox shown at /?demo so the design can be checked without signing in. */
+export function demoMails(): Mail[] {
+  const base = { provider: 'google' as const, folder: 'inbox' as const, catSource: 'ai' as const, seen: false }
+  return [
+    { ...base, id: 'd1', fromName: 'Eng. Mariam Adel', fromEmail: 'mariam.adel@cis.uni.edu.eg', subject: 'Data Structures: Quiz 2 next Tuesday',
+      snippet: 'Dear students, Quiz 2 will be held next Tuesday at 10am in Hall 3. It covers trees and heaps (lectures 5 to 7).', date: +day(0, 9),
+      category: 'study', catReason: 'معيدة بتبلغ بميعاد كويز', dates: [{ title: 'كويز Data Structures', kind: 'quiz', when: at(2, 10), allDay: false }],
+      body: 'Dear students,\n\nQuiz 2 will be held next Tuesday at 10am in Hall 3. It covers trees and heaps (lectures 5 to 7). Bring your student ID.\n\nBest,\nMariam',
+      summary: ['كويز 2 في Data Structures يوم التلات الساعة 10 الصبح في مدرج 3', 'المنهج: Trees و Heaps، محاضرات 5 لـ 7', 'لازم تجيب الكارنيه'], action: 'ذاكر محاضرات 5 لـ 7 قبل التلات' },
+    { ...base, id: 'd2', fromName: 'Dr. Ahmed Fathy', fromEmail: 'a.fathy@cis.uni.edu.eg', subject: 'OS Project, phase 1 submission',
+      snippet: 'Phase 1 of the scheduler project is due Thursday 11:59pm on the course page. Teams of 3.', date: +day(-1, 14),
+      category: 'study', catReason: 'دكتور المادة بيتكلم عن تسليم مشروع', dates: [{ title: 'تسليم مشروع OS (Phase 1)', kind: 'deadline', when: at(4, 23), allDay: false }], seen: true },
+    { ...base, id: 'd3', fromName: 'Eng. Omar Khaled', fromEmail: 'omar.khaled@cis.uni.edu.eg', subject: 'Networks section moved to Sunday',
+      snippet: 'This week\'s section is moved to Sunday 12pm in Lab 4 because of the holiday.', date: +day(-1, 11),
+      category: 'study', catReason: 'تغيير ميعاد سكشن', dates: [{ title: 'سكشن Networks', kind: 'lecture', when: at(6, 12), allDay: false }] },
+    { ...base, id: 'd4', fromName: 'GDG on Campus', fromEmail: 'gdg@uni.edu.eg', subject: 'Applications open: Google Solution Challenge team formation',
+      snippet: 'Build a project with Google tech, mentors from Google, deadline to register is in two weeks.', date: +day(-2, 18),
+      category: 'cs', catReason: 'فرصة مسابقة تقنية مفيدة لطالب CS', dates: [{ title: 'آخر ميعاد تسجيل Solution Challenge', kind: 'deadline', when: ymd(day(12)), allDay: true }] },
+    { ...base, id: 'd5', fromName: 'Career Center', fromEmail: 'careers@uni.edu.eg', subject: 'Summer internship: backend engineering at a fintech startup',
+      snippet: 'Paid 8-week internship for 3rd year CS students. Apply with your CV.', date: +day(-3, 12), category: 'cs', catReason: 'تدريب صيفي في مجالك', dates: [], seen: true },
+    { ...base, id: 'd6', fromName: 'Student Activities', fromEmail: 'events@uni.edu.eg', subject: 'Invitation: Annual sports day and celebration',
+      snippet: 'Join us for the annual sports day with music, food and prizes for all faculties.', date: +day(-1, 9), category: 'other', catReason: 'إيفنت عام ملوش علاقة بدراستك', dates: [] },
+    { ...base, id: 'd7', fromName: 'Faculty of Commerce', fromEmail: 'commerce-news@uni.edu.eg', subject: 'Seminar: Modern accounting standards',
+      snippet: 'The Faculty of Commerce invites all students to a seminar on accounting.', date: +day(-4, 10), category: 'other', catReason: 'ندوة لكلية تانية', dates: [], seen: true },
+    { ...base, id: 'd8', folder: 'spam', fromName: 'Dr. Ahmed Fathy', fromEmail: 'a.fathy@cis.uni.edu.eg', subject: 'Midterm grades are out',
+      snippet: 'You can find the midterm grades on the portal. Objections until Sunday.', date: +day(-2, 20), category: 'study', catReason: 'درجات الميدترم', dates: [] },
+  ]
+}
