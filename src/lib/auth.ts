@@ -12,7 +12,8 @@ export function currentProvider(): ProviderId | null {
 }
 
 /* ---------- Google: OAuth 2.0 implicit flow by full-page redirect (works inside an installed iPhone PWA, popups don't) ---------- */
-const G_SCOPE = 'https://www.googleapis.com/auth/gmail.readonly'
+// drive.appdata: a hidden app-only folder in your Drive, used to keep settings in sync between devices
+const G_SCOPE = 'https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/drive.appdata'
 
 export function googleSignIn() {
   const state = crypto.randomUUID()

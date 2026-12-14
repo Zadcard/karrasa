@@ -281,7 +281,7 @@ h1, h2, h3 { font-family: 'Readex Pro', 'IBM Plex Sans Arabic', sans-serif; marg
 .btn.wide { width: 100%; }
 .btn.danger { color: var(--red); }
 .btn:disabled { opacity: 0.5; }
-.err { color: var(--red); font-size: var(--fs-1); }
+.err { color: var(--red); font-size: var(--fs-1); white-space: pre-line; overflow-wrap: anywhere; }
 .fine { font-size: var(--fs-0); color: var(--muted); }
 
 .login { min-height: 100dvh; display: flex; flex-direction: column; justify-content: center; gap: 16px; padding: 24px; max-width: 460px; margin: 0 auto; }
@@ -317,9 +317,10 @@ input:not([type='checkbox']), select, textarea { width: 100%; padding: 11px 12px
 .tt-del { justify-self: start; grid-column: 1 / -1; color: var(--muted); font-size: var(--fs-0); }
 @media (min-width: 520px) {
   .tt-row { grid-template-columns: repeat(12, 1fr); align-items: end; }
-  .tt-row > :nth-child(1) { grid-column: span 6; }
-  .tt-row > :nth-child(2), .tt-row > :nth-child(3) { grid-column: span 3; }
-  .tt-row > :nth-child(4), .tt-row > :nth-child(5) { grid-column: span 5; }
+  .tt-row > :nth-child(1) { grid-column: span 8; }
+  .tt-row > :nth-child(2) { grid-column: span 4; }
+  .tt-row > :nth-child(3), .tt-row > :nth-child(4) { grid-column: span 6; }
+  .tt-row > :nth-child(5), .tt-row > :nth-child(6) { grid-column: span 5; }
   .tt-row .tt-del { grid-column: span 2; align-self: center; justify-self: end; margin-top: 18px; }
 }
 .tt-hint { background: var(--lilac-hl); color: var(--ink); margin: 4px 0 0; line-height: 1.5; }
@@ -354,3 +355,5 @@ input:not([type='checkbox']), select, textarea { width: 100%; padding: 11px 12px
 .toast p { margin: 0; line-height: 1.5; }
 .toast .btn { justify-self: end; }
 @media (min-width: 720px) { .toast { bottom: 24px; inset-inline-end: 24px; inset-inline-start: auto; } }
+
+.date-edit-hint { flex-basis: 100%; font-size: var(--fs-0); color: var(--muted); }

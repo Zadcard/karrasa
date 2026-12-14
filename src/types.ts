@@ -13,6 +13,8 @@ export interface Extracted {
   src?: 'timetable' | 'user'
   /** the group this date is for, when the email says */
   group?: string | null
+  /** the room or hall the email names, if any */
+  room?: string | null
 }
 
 export interface Mail {
@@ -52,4 +54,5 @@ export interface ClassSlot {
   start: string
   end: string
   group?: string
+  room?: string
 }

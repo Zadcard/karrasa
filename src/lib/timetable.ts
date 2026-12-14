@@ -69,7 +69,7 @@ export function resolveNextClass(text: string, sent: number, slots = getSlots())
 
 /** Puts the timetable answer in place of the guess about the same class. Other dates (deadlines etc.) stay. */
 export function withTimetable(text: string, sent: number, dates: Extracted[]): Extracted[] {
-  const kept = dates.filter((d) => d.src !== 'timetable')
+  const kept = dates.filter((d) => d.src !== 'timetable').map((d) => (d.src === 'user' ? d : { ...d, when: sensibleWhen(d.when) }))
   const r = resolveNextClass(text, sent)
   if (!r) return kept
   return [r, ...kept.filter((d) => !(d.kind === r.kind || d.kind === 'lecture' || (d.guessed && d.kind !== 'deadline')))]
@@ -80,7 +80,7 @@ export function timetableForPrompt() {
   const slots = getSlots().filter((s) => s.course.trim())
   if (!slots.length) return ''
   const day = (n: number) => new Date(2026, 11, 13 + n).toLocaleDateString('en-US', { weekday: 'long' })
-  return `\nThe student's weekly timetable: ${slots.map((s) => `${s.course} ${s.kind} on ${day(s.day)} ${s.start}-${s.end}`).join('; ')}.
+  return `\nThe student's weekly timetable: ${slots.map((s) => `${s.course} ${s.kind} on ${day(s.day)} ${s.start}-${s.end}${s.room ? ` in room ${s.room}` : ''}`).join('; ')}.
 When an email mentions the next lecture, section or lab of a course, use the next matching timetable slot after the email was sent, with its start time.`
 }
 
@@ -113,6 +113,35 @@ export function groupFit(text: string, explicit?: string | null): { fit: 'mine' 
   return { fit: groups.some((g) => mine.some((m) => sameGroup(g, m))) ? 'mine' : 'other', groups }
 }
 
+// ---------- hours that make sense ----------
+/** University hours: a bare 1:00–7:59 means afternoon (13:00–19:59); 8–11 is morning, 12 is noon. */
+export function sensibleTime(hhmm: string) {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm)
+  if (!m) return hhmm
+  const h = Number(m[1])
+  return h >= 1 && h <= 7 ? `${h + 12}:${m[2]}` : `${m[1].padStart(2, '0')}:${m[2]}`
+}
+export const sensibleWhen = (when: string) => (when.length >= 16 ? when.slice(0, 11) + sensibleTime(when.slice(11, 16)) + when.slice(16) : when)
+
+// ---------- rooms ----------
+const normRoom = (r: string) => r.toUpperCase().replace(/^(ROOM|HALL|RM|قاعة|قاعه|مدرج)\s*/i, '').replace(/[\s#._-]+/g, '')
+
+/** Your timetable classes whose room the email names ("Room B201", "Hall 5", "قاعة 3"). */
+export function slotsInRoom(text: string, room?: string | null, slots = getSlots()): ClassSlot[] {
+  const t = text.toUpperCase().replace(/[\s#._-]+/g, '')
+  const want = room ? normRoom(room) : ''
+  return slots.filter((s) => {
+    if (!s.room?.trim()) return false
+    const r = normRoom(s.room)
+    if (!r) return false
+    if (want && want === r) return true
+    if (r.length >= 3 && /[A-Z\u0600-\u06FF]/.test(r) && t.includes(r)) return true
+    // short or number-only rooms ("5", "112") only count after the word room/hall/قاعة
+    const esc = s.room.trim().replace(/^(room|hall|rm|قاعة|قاعه|مدرج)\s*/i, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    return new RegExp(`(?:room|hall|rm|lab|قاعة|قاعه|مدرج|معمل)\\s*(?:no\\.?|#|:)?\\s*${esc}(?![\\d])`, 'i').test(text)
+  })
+}
+
 // ---------- clashes and suggested times ----------
 const mins = (hhmm: string) => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + (m || 0) }
 const toHHMM = (n: number) => `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`
@@ -127,7 +156,7 @@ export function clashes(e: Extracted, text = '', slots = getSlots()): ClassSlot[
   return slots.filter((s) => s.day === d.getDay() && mins(s.start) < end && start < mins(s.end) && !same.includes(s.course.trim()))
 }
 
-export interface Suggestion { time: string; reason: 'course' | 'after'; slot: ClassSlot }
+export interface Suggestion { time: string; reason: 'room' | 'course' | 'after'; slot: ClassSlot }
 
 /** A likely time: this course's own class that day, or right after the class it clashes with. */
 export function suggestTime(e: Extracted, text: string, slots = getSlots()): Suggestion | null {
@@ -135,6 +164,13 @@ export function suggestTime(e: Extracted, text: string, slots = getSlots()): Sug
   const courses = coursesIn(text, slots)
   const own = slots.filter((s) => s.day === day && courses.includes(s.course.trim()) && (!myGroups().length || !s.group || myGroups().some((g) => sameGroup(g, s.group!))))
     .sort((a, b) => mins(a.start) - mins(b.start))
+  const groupOk = (s: ClassSlot) => !myGroups().length || !s.group || myGroups().some((g) => sameGroup(g, s.group!))
+  // no time given, but you have a class in that same room that day: it's most likely then
+  if (e.allDay || e.guessed) {
+    const room = slotsInRoom(text, e.room, slots).filter((s) => s.day === day && groupOk(s))
+      .sort((a, b) => Number(courses.includes(b.course.trim())) - Number(courses.includes(a.course.trim())) || mins(a.start) - mins(b.start))
+    if (room.length) return { time: room[0].start, reason: 'room', slot: room[0] }
+  }
   const hit = clashes(e, text, slots)
   if (e.allDay && own.length) return { time: own[0].start, reason: 'course', slot: own[0] }
   if (hit.length) {
