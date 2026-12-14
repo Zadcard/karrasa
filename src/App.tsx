@@ -4,7 +4,7 @@ import { db } from './lib/db'
 import { bootAuth, currentProvider, GOOGLE_ID, MS_ID, NeedsSignIn, signIn, signOut } from './lib/auth'
 import { provider, syncAll, aiPass, senderMap, uniDomain, migrateLabels, retimeAll, type SyncReport, type SyncState } from './lib/sync'
 import { getSlots, mentionsNextClass, withTimetable } from './lib/timetable'
-import { aiOn, summarize } from './lib/ai'
+import { aiErrorText, aiOn, summarize } from './lib/ai'
 import { ruleClassify } from './lib/classify'
 import { dateTitle, dateTitleFor, guessDates, kindLabel, prettyWhen, relDay, whenToDate } from './lib/dates'
 import { locale, reasonText, t, usePrefs, type Key } from './lib/i18n'
@@ -325,7 +325,7 @@ function MailView({ mail, onBack, onOpenSettings, onUpdate, onRemind, reloadAll 
     try {
       const r = await summarize(mail, mail.body || mail.snippet)
       await onUpdate({ ...mail, summary: r.summary, action: r.action, dates: withTimetable(`${mail.subject}\n${mail.body || mail.snippet}`, mail.date, r.dates?.length ? r.dates : mail.dates) })
-    } catch (e) { setErr(String(e).includes('RATE') ? t('rateLimited') : String(e).slice(0, 200)) }
+    } catch (e) { setErr(aiErrorText(e)) }
     setSumming(false)
   }
 

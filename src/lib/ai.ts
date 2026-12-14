@@ -1,6 +1,6 @@
 import type { Category, ClassSlot, Extracted, Mail, SlotKind } from '../types'
 import { ymd } from './dates'
-import { getLang } from './i18n'
+import { getLang, t } from './i18n'
 import { timetableForPrompt } from './timetable'
 
 const LANG_NAME = () => (getLang() === 'ar' ? 'Egyptian Arabic (عامية مصرية)' : 'clear, simple English')
@@ -18,8 +18,12 @@ Each item: {"title": short title in ${LANG_NAME()} naming the course if known e.
 
 type Part = { text: string } | { inlineData: { mimeType: string; data: string } }
 
-async function call(prompt: string, extra: Part[] = []): Promise<unknown> {
-  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${aiModel()}:generateContent`, {
+// Tried in order when the chosen model is busy (503) or out of free quota (429). Each model has its own free quota.
+const FALLBACKS = ['gemini-flash-lite-latest', 'gemini-2.5-flash']
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+async function once(model: string, prompt: string, extra: Part[]) {
+  return fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': aiKey() },
     body: JSON.stringify({
@@ -27,11 +31,38 @@ async function call(prompt: string, extra: Part[] = []): Promise<unknown> {
       generationConfig: { responseMimeType: 'application/json', temperature: 0.2 },
     }),
   })
-  if (r.status === 429) throw new Error('RATE')
-  if (!r.ok) throw new Error(`Gemini ${r.status}: ${(await r.text()).slice(0, 300)}`)
-  const j = await r.json()
-  const text = j.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text || '').join('') || ''
-  return JSON.parse(text.replace(/^```(json)?|```$/g, ''))
+}
+
+async function call(prompt: string, extra: Part[] = []): Promise<unknown> {
+  const models = [aiModel(), ...FALLBACKS.filter((m) => m !== aiModel())]
+  let last = ''
+  for (const [i, model] of models.entries()) {
+    const tries = i === 0 ? 3 : 2
+    for (let attempt = 0; attempt < tries; attempt++) {
+      const r = await once(model, prompt, extra)
+      if (r.ok) {
+        const j = await r.json()
+        const text = j.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text || '').join('') || ''
+        return JSON.parse(text.replace(/^```(json)?|```$/g, ''))
+      }
+      if (r.status === 503 || r.status === 500) { last = 'BUSY'; if (attempt < tries - 1) await sleep(1000 * (attempt + 1)); continue }
+      if (r.status === 429) { last = 'RATE'; break }
+      // a fallback this key can't use: try the next one
+      if (i > 0 && (r.status === 404 || r.status === 403)) break
+      throw new Error(`Gemini ${r.status}: ${(await r.text()).slice(0, 300)}`)
+    }
+  }
+  throw new Error(last || 'BUSY')
+}
+
+/** Plain-language error for the UI instead of raw JSON. */
+export function aiErrorText(e: unknown) {
+  const s = String(e)
+  if (s.includes('RATE')) return t('rateLimited')
+  if (s.includes('BUSY')) return t('aiBusy')
+  if (/Gemini 40[03]/.test(s) && /API key|API_KEY/i.test(s)) return t('aiBadKey')
+  if (/free tier is not available/i.test(s)) return t('aiNoFree')
+  return s.replace(/^Error:\s*/, '').slice(0, 200)
 }
 
 export interface AiClass { id: string; category: Category; reason: string; dates: Extracted[] }

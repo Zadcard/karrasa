@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { ClassSlot, SenderRule, SlotKind } from './types'
 import { db } from './lib/db'
-import { aiOn, imageForAi, readTimetable, testAi } from './lib/ai'
+import { aiErrorText, aiOn, imageForAi, readTimetable, testAi } from './lib/ai'
 import { catLabel } from './App'
 import { locale, setLang, setTheme, t, usePrefs, type Lang, type Theme } from './lib/i18n'
 import { getSlots, newSlot, saveSlots } from './lib/timetable'
@@ -36,7 +36,7 @@ function Timetable() {
     try {
       const r = await readTimetable(await input)
       if (r.length) { setFound(r); setPasting(false) } else setErr(t('ttNone'))
-    } catch (e) { setErr(String(e).includes('RATE') ? t('rateLimited') : String(e).slice(0, 200)) }
+    } catch (e) { setErr(aiErrorText(e)) }
     setBusy(false)
   }
   const accept = (replace: boolean) => {
@@ -156,7 +156,7 @@ export function Settings({ onBack, onRunAi, onSignOut }: { onBack: () => void; o
         <label>{t('aiModel')}<input dir="ltr" value={model} onChange={(e) => setModel(e.target.value)} /></label>
         <label>{t('aboutMe')}<textarea dir="auto" rows={3} value={about} onChange={(e) => setAbout(e.target.value)} placeholder={t('aboutPh')} /></label>
         <div className="row-btns">
-          <button className="btn" onClick={async () => { save(); setTest(t('testing')); try { await testAi(); setTest(t('works')) } catch (e) { setTest(String(e).slice(0, 160)) } }}>{t('testKey')}</button>
+          <button className="btn" onClick={async () => { save(); setTest(t('testing')); try { await testAi(); setTest(t('works')) } catch (e) { setTest(aiErrorText(e)) } }}>{t('testKey')}</button>
           <button className="btn" onClick={() => { save(); onRunAi() }}>{t('sortOld')}</button>
         </div>
         {test && <p className="fine" aria-live="polite">{test}</p>}
